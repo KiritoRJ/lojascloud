@@ -12,7 +12,7 @@ import {
   Sparkles 
 } from 'lucide-react';
 import { BusinessSegment } from '../types';
-import { STORE_SEGMENTS, getSegmentConfig } from '../utils/storeSegments';
+import { CREATION_STORE_SEGMENTS, getSegmentConfig } from '../utils/storeSegments';
 
 interface SegmentSelectorProps {
   selectedSegment: BusinessSegment;
@@ -35,8 +35,8 @@ export const SegmentSelector: React.FC<SegmentSelectorProps> = ({
         <label className="text-[9px] font-black uppercase tracking-widest text-slate-400">
           Tipo de Loja / Ramo de Atuação
         </label>
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-          {STORE_SEGMENTS.map((seg) => {
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          {CREATION_STORE_SEGMENTS.map((seg) => {
             const Icon = seg.icon;
             const isSelected = selectedSegment === seg.id;
             return (
@@ -85,8 +85,8 @@ export const SegmentSelector: React.FC<SegmentSelectorProps> = ({
         </span>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-        {STORE_SEGMENTS.map((seg) => {
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        {CREATION_STORE_SEGMENTS.map((seg) => {
           const Icon = seg.icon;
           const isSelected = selectedSegment === seg.id;
 
@@ -127,7 +127,11 @@ export const SegmentSelector: React.FC<SegmentSelectorProps> = ({
               {/* Destaque das Abas Ocultas / Ativas */}
               <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between">
                 <div className="text-[8px] font-bold">
-                  {seg.id === 'mercado' ? (
+                  {seg.id === 'lojas_varejistas' ? (
+                    <span className="text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded flex items-center gap-1">
+                      <CheckCircle2 size={10} className="text-emerald-600" /> PDV + Estoque + Clientes (sem O.S.)
+                    </span>
+                  ) : seg.id === 'mercado' ? (
                     <span className="text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded flex items-center gap-1">
                       <EyeOff size={10} className="text-emerald-600" /> Sem O.S. & sem Clientes (PDV puro)
                     </span>

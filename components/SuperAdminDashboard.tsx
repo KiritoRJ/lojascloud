@@ -1300,7 +1300,7 @@ const SuperAdminDashboard: React.FC<Props> = ({ onLogout, onLoginAs }) => {
                 <input 
                   value={formData.storeName} 
                   onChange={e => setFormData({...formData, storeName: e.target.value})}
-                  placeholder="Ex: Assistência do João" 
+                  placeholder={formData.businessSegment === 'lojas_varejistas' ? 'Ex: Loja Central Varejo & Variedades' : 'Ex: Assistência do João'} 
                   className="w-full bg-white/10 border border-white/10 rounded-xl sm:rounded-2xl p-4 sm:p-5 font-bold outline-none uppercase text-xs sm:text-sm placeholder:text-blue-200/50 text-white" 
                 />
               </div>

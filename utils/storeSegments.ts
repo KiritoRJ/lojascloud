@@ -1,6 +1,7 @@
 import { 
   Smartphone, 
   ShoppingCart, 
+  Store,
   Pill, 
   UtensilsCrossed, 
   Dumbbell, 
@@ -84,6 +85,47 @@ export const STORE_SEGMENTS: StoreSegmentConfig[] = [
     },
     sampleCategories: ['Telas & Displays', 'Baterias', 'Conectores de Carga', 'Acessórios & Cabos', 'Capinhas & Películas'],
     bannerHighlight: 'Bancada Técnica & Ordens de Serviço'
+  },
+  {
+    id: 'lojas_varejistas',
+    name: 'Lojas Varejistas',
+    shortName: 'Lojas Varejistas',
+    subtitle: 'Comércio em Geral, Variedades & Varejo',
+    description: 'Frente de Caixa (PDV) ágil, leitor de código de barras, controle de estoque, cadastro de clientes, finanças e emissão fiscal.',
+    icon: Store,
+    badgeText: 'Comércio & PDV',
+    badgeColor: 'bg-emerald-500/15 text-emerald-700 border-emerald-300',
+    themePrimary: '#059669',
+    themeSidebar: '#064e3b',
+    themeBg: '#f0fdf4',
+    themeBottomTab: '#064e3b',
+    accentGradient: 'from-emerald-600 to-teal-700',
+    heroImage: 'https://images.unsplash.com/photo-1441986300917-64674bd600d8?auto=format&fit=crop&w=1200&q=80',
+    defaultTab: 'vendas',
+    enabledFeatures: {
+      osTab: false,
+      customersTab: true,
+      stockTab: true,
+      salesTab: true,
+      fiscalTab: true,
+      financeTab: true,
+      toolsTab: false,
+      profiles: true,
+      xmlExportImport: true,
+      hideFinancialReports: false,
+      businessSegment: 'lojas_varejistas'
+    },
+    navLabels: {
+      vendas: 'PDV & Vendas',
+      clientes: 'Clientes',
+      estoque: 'Estoque',
+      fiscal: 'Fiscal (NFC-e)',
+      financeiro: 'Finanças',
+      team: 'Equipe',
+      config: 'Ajustes'
+    },
+    sampleCategories: ['Mais Vendidos', 'Lançamentos', 'Acessórios', 'Eletrônicos', 'Variedades', 'Promoções'],
+    bannerHighlight: 'Frente de Caixa (PDV), Estoque & Clientes'
   },
   {
     id: 'mercado',
@@ -290,6 +332,10 @@ export const STORE_SEGMENTS: StoreSegmentConfig[] = [
     bannerHighlight: 'Gestão de Pedidos na Internet & Despachos'
   }
 ];
+
+export const CREATION_STORE_SEGMENTS: StoreSegmentConfig[] = STORE_SEGMENTS.filter(
+  s => s.id === 'assistencia_tecnica' || s.id === 'lojas_varejistas'
+);
 
 export function getSegmentConfig(segment?: BusinessSegment): StoreSegmentConfig {
   const found = STORE_SEGMENTS.find(s => s.id === segment);

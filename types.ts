@@ -487,6 +487,7 @@ export interface AppSettings {
 
 export type BusinessSegment = 
   | 'assistencia_tecnica'
+  | 'lojas_varejistas'
   | 'mercado'
   | 'farmacia'
   | 'restaurante'

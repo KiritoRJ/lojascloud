@@ -181,63 +181,8 @@ export const PosHeader: React.FC<PosHeaderProps> = ({
         </div>
       </div>
 
-      {/* Centro: Relógio de Caixa & Banner (se houver) */}
+      {/* Centro: Relógio de Caixa */}
       <div className="hidden md:flex items-center gap-4">
-        {/* Banner discreto / Logo */}
-        <div 
-          onClick={() => currentUser?.role === 'admin' && bannerInputRef.current?.click()}
-          className={`relative group ${currentUser?.role === 'admin' ? 'cursor-pointer' : ''} max-w-[260px] h-9 rounded-xl border border-dashed flex items-center justify-center overflow-hidden transition-all px-3 ${
-            isDark ? 'bg-slate-950/60 border-slate-700/80 hover:border-slate-500' : 'bg-slate-50 border-slate-300 hover:border-slate-400'
-          }`}
-          title={currentUser?.role === 'admin' ? "Clique para alterar logo/banner do PDV" : undefined}
-        >
-          {isCompressingBanner ? (
-            <Loader2 className={`animate-spin ${isDark ? 'text-blue-400' : 'text-blue-500'}`} size={16} />
-          ) : settings.salesBannerUrl ? (
-            <>
-              <img src={settings.salesBannerUrl} className="w-full h-full object-contain" alt="Logo" referrerPolicy="no-referrer" />
-              {currentUser?.role === 'admin' && (
-                <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 flex items-center justify-center gap-1.5 transition-all">
-                  <Camera size={13} className="text-white" />
-                  <button 
-                    onClick={(e) => { 
-                      e.preventDefault();
-                      e.stopPropagation(); 
-                      onInitiateRemoveBanner(); 
-                    }}
-                    className="p-1 bg-red-600 text-white rounded hover:bg-red-700 transition-colors pointer-events-auto"
-                    title="Remover Banner"
-                  >
-                    <Trash2 size={12} />
-                  </button>
-                </div>
-              )}
-            </>
-          ) : settings.businessSegment === 'farmacia' ? (
-            <div className={`flex items-center gap-2 text-[9px] font-bold uppercase tracking-wider ${isDark ? 'text-teal-300' : 'text-teal-800'}`}>
-              <img 
-                src="https://images.unsplash.com/photo-1587854692152-cbe660dbde88?auto=format&fit=crop&w=80&q=80" 
-                alt="Farmácia" 
-                className="w-5 h-5 rounded-md object-cover border border-teal-300/80 shadow-2xs" 
-              />
-              <span>{settings.storeName || 'Farmácia & Drogaria'}</span>
-              <span className="text-[7.5px] px-1.5 py-0.2 rounded bg-teal-500/20 text-teal-600 font-black">Dispensação</span>
-            </div>
-          ) : (
-            <div className={`flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-wider ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-              <ImageIcon size={13} />
-              <span>{settings.storeName || 'PDV Vendas'}</span>
-            </div>
-          )}
-          <input 
-            type="file" 
-            ref={bannerInputRef} 
-            onChange={onBannerUpload} 
-            accept="image/*" 
-            className="hidden" 
-          />
-        </div>
-
         {/* Relógio Digital Desktop */}
         <div className={`font-mono text-xs px-3 py-1.5 rounded-xl border tabular-nums font-semibold tracking-wide flex items-center gap-2 ${
           isDark ? 'bg-slate-950 border-slate-800 text-slate-300' : 'bg-slate-50 border-slate-200 text-slate-700'

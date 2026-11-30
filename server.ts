@@ -850,7 +850,21 @@ app.post('/api/auth/register-tenant', async (req, res) => {
       businessSegment: 'assistencia_tecnica'
     };
 
-    if (segment === 'mercado') {
+    if (segment === 'lojas_varejistas') {
+      initialFeatures = {
+        osTab: false,
+        customersTab: true,
+        stockTab: true,
+        salesTab: true,
+        fiscalTab: true,
+        financeTab: true,
+        toolsTab: false,
+        profiles: true,
+        xmlExportImport: true,
+        hideFinancialReports: false,
+        businessSegment: 'lojas_varejistas'
+      };
+    } else if (segment === 'mercado') {
       initialFeatures = {
         osTab: false,
         customersTab: false,
@@ -943,6 +957,7 @@ app.post('/api/auth/register-tenant', async (req, res) => {
     // Inicializa configurações visuais e tema do segmento no cloud_data
     const segmentThemes: Record<string, { primary: string; sidebar: string; bg: string }> = {
       assistencia_tecnica: { primary: '#2563eb', sidebar: '#0f172a', bg: '#f8fafc' },
+      lojas_varejistas: { primary: '#059669', sidebar: '#064e3b', bg: '#f0fdf4' },
       mercado: { primary: '#059669', sidebar: '#064e3b', bg: '#f0fdf4' },
       farmacia: { primary: '#0284c7', sidebar: '#0c4a6e', bg: '#f0f9ff' },
       restaurante: { primary: '#ea580c', sidebar: '#431407', bg: '#fff7ed' },
@@ -1692,6 +1707,54 @@ app.post(['/api/webhook', '/api/webhook/'], async (req, res) => {
     // Always return 200 to MercadoPago to acknowledge receipt, even if processing fails
     res.status(200).send('OK');
   }
+});
+
+const resolvePublicBaseUrl = (req: express.Request) => {
+  if (process.env.APP_URL) {
+    return process.env.APP_URL.replace(/\/$/, '');
+  }
+  const proto = (req.headers['x-forwarded-proto'] as string)?.split(',')[0]?.trim() || req.protocol || 'https';
+  const host = req.get('host') || 'localhost:3000';
+  return `${proto}://${host}`;
+};
+
+app.get('/robots.txt', (req, res) => {
+  const baseUrl = resolvePublicBaseUrl(req);
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.send(
+    [
+      'User-agent: *',
+      'Allow: /',
+      'Disallow: /api/',
+      '',
+      'User-agent: Googlebot',
+      'Allow: /',
+      'Disallow: /api/',
+      '',
+      'User-agent: Bingbot',
+      'Allow: /',
+      'Disallow: /api/',
+      '',
+      `Sitemap: ${baseUrl}/sitemap.xml`
+    ].join('\n')
+  );
+});
+
+app.get('/sitemap.xml', (req, res) => {
+  const baseUrl = resolvePublicBaseUrl(req);
+  const lastMod = new Date().toISOString().split('T')[0];
+  res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.send(`<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url>
+    <loc>${baseUrl}/</loc>
+    <lastmod>${lastMod}</lastmod>
+    <changefreq>daily</changefreq>
+    <priority>1.0</priority>
+  </url>
+</urlset>`);
 });
 
 async function startServer() {

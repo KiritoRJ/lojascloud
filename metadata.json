@@ -1,6 +1,6 @@
 {
-  "name": "LOJAS CLOUD",
-  "description": "sua loja nas nuvens",
+  "name": "Lojas Cloud – Sistema PDV & Gestão",
+  "description": "Sistema completo de Frente de Caixa (PDV), Gestão de Lojas, Ordens de Serviço e NFC-e na Nuvem.",
   "requestFramePermissions": [
     "camera",
     "microphone",

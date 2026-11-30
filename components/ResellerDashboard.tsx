@@ -989,11 +989,7 @@ export const ResellerDashboard: React.FC<ResellerDashboardProps> = ({
                   value={newStoreForm.storeName}
                   onChange={(e) => setNewStoreForm({ ...newStoreForm, storeName: e.target.value })}
                   placeholder={
-                    newStoreForm.businessSegment === 'mercado' ? 'Ex: Supermercado do Povo' :
-                    newStoreForm.businessSegment === 'farmacia' ? 'Ex: Farmácia Popular' :
-                    newStoreForm.businessSegment === 'restaurante' ? 'Ex: Restaurante & Bar Sabor' :
-                    newStoreForm.businessSegment === 'academia' ? 'Ex: Alpha Fitness Academia' :
-                    newStoreForm.businessSegment === 'vendas_online' ? 'Ex: Loja Virtual E-commerce' :
+                    newStoreForm.businessSegment === 'lojas_varejistas' ? 'Ex: Loja Central Varejo & Variedades' :
                     'Ex: Celular & Cia Assistência Técnica'
                   }
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs font-bold text-white outline-none focus:border-blue-500"

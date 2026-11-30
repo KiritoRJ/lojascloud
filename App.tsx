@@ -192,6 +192,7 @@ const App: React.FC = () => {
   const [isLogoutModalOpen, setIsLogoutModalOpen] = useState(false);
   const [isSubscriptionModalOpen, setIsSubscriptionModalOpen] = useState(false);
   const [logoutPassword, setLogoutPassword] = useState('');
+  const [isRegisterMode, setIsRegisterMode] = useState(false);
   const [isVerifyingLogout, setIsVerifyingLogout] = useState(false);
   const [logoutError, setLogoutError] = useState(false);
   const [isCloudConnected, setIsCloudConnected] = useState(true);
@@ -236,6 +237,16 @@ const App: React.FC = () => {
 
   const currentSegment = ((session?.enabledFeatures as any)?.businessSegment || settings?.businessSegment || 'assistencia_tecnica') as BusinessSegment;
   const segmentConfig = useMemo(() => getSegmentConfig(currentSegment), [currentSegment]);
+
+  useEffect(() => {
+    if (session?.isLoggedIn && settings?.storeName) {
+      document.title = `${settings.storeName} – Lojas Cloud`;
+    } else if (isRegisterMode) {
+      document.title = 'Criar Conta Grátis | Lojas Cloud – Sistema PDV e O.S.';
+    } else {
+      document.title = 'Lojas Cloud – Sistema PDV, Estoque e Ordem de Serviço';
+    }
+  }, [session?.isLoggedIn, settings?.storeName, isRegisterMode]);
 
   const navItems = useMemo(() => {
     // Para assistência técnica: mantém 100% exatamente como já está (não muda nada)
@@ -409,7 +420,6 @@ const App: React.FC = () => {
   });
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [isRegistering, setIsRegistering] = useState(false);
-  const [isRegisterMode, setIsRegisterMode] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
   const [availableOfflineUsers, setAvailableOfflineUsers] = useState<Array<{ username: string; name: string; role: string }>>([]);
 
@@ -1509,7 +1519,8 @@ const App: React.FC = () => {
 
   if (!session?.isLoggedIn) {
     return (
-      <div className="min-h-screen bg-white flex font-sans">
+      <div className="min-h-screen bg-white flex flex-col font-sans">
+        <div className="flex flex-1 min-h-screen">
         {/* LADO ESQUERDO - VISUAL (Desktop) */}
         <div className="hidden lg:flex w-1/2 bg-slate-900 relative overflow-hidden flex-col justify-between p-12 text-white">
           {/* Imagem de Fundo com Overlay */}
@@ -1517,7 +1528,7 @@ const App: React.FC = () => {
             <img 
               src="https://picsum.photos/seed/retail_store/1920/1080" 
               className="w-full h-full object-cover opacity-40 mix-blend-overlay"
-              alt="Store Background"
+              alt="Sistema na nuvem Lojas Cloud para Assistência Técnica e Lojas Varejistas"
               referrerPolicy="no-referrer"
             />
             <div className="absolute inset-0 bg-gradient-to-t from-slate-900 via-slate-900/80 to-slate-900/40"></div>
@@ -1533,11 +1544,11 @@ const App: React.FC = () => {
             </div>
             
             <h1 className="text-5xl font-black tracking-tight leading-tight mb-6">
-              Gerencie sua loja <br/>
-              <span className="text-blue-500">como um gigante.</span>
+              Sistema completo para <br/>
+              <span className="text-blue-500">sua loja na nuvem.</span>
             </h1>
-            <p className="text-slate-300 text-lg max-w-md leading-relaxed font-medium">
-              Controle total de estoque, vendas, ordens de serviço e financeiro. Tudo em um só lugar, acessível de qualquer dispositivo.
+            <p className="text-slate-300 text-lg max-w-lg leading-relaxed font-medium">
+              Ideal para <strong>Assistência Técnica</strong> e <strong>Lojas Varejistas</strong>. Controle de Ordem de Serviço (O.S.), PDV rápido, estoque, financeiro e emissão de NFC-e/NF-e em qualquer dispositivo.
             </p>
           </div>
 
@@ -1545,40 +1556,40 @@ const App: React.FC = () => {
           <div className="relative z-10 grid grid-cols-2 gap-4 mt-12 animate-in slide-in-from-bottom-10 duration-1000 delay-200">
             <div className="bg-white/5 backdrop-blur-md p-5 rounded-3xl border border-white/10 hover:bg-white/10 transition-colors group cursor-default">
               <div className="w-10 h-10 bg-blue-500/20 rounded-2xl flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
-                <Package className="text-blue-400" size={20} />
+                <Wrench className="text-blue-400" size={20} />
               </div>
-              <h3 className="font-bold text-sm mb-1">Controle de Estoque</h3>
-              <p className="text-[10px] text-slate-400 font-medium uppercase tracking-wide">Rastreie produtos e evite perdas</p>
+              <h3 className="font-bold text-sm mb-1">Ordem de Serviço (O.S.)</h3>
+              <p className="text-[10px] text-slate-400 font-medium uppercase tracking-wide">Bancada técnica, garantia e QR Code</p>
             </div>
             <div className="bg-white/5 backdrop-blur-md p-5 rounded-3xl border border-white/10 hover:bg-white/10 transition-colors group cursor-default">
               <div className="w-10 h-10 bg-emerald-500/20 rounded-2xl flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
                 <ShoppingCart className="text-emerald-400" size={20} />
               </div>
-              <h3 className="font-bold text-sm mb-1">PDV Rápido</h3>
-              <p className="text-[10px] text-slate-400 font-medium uppercase tracking-wide">Vendas ágeis e integradas</p>
+              <h3 className="font-bold text-sm mb-1">PDV Frente de Caixa</h3>
+              <p className="text-[10px] text-slate-400 font-medium uppercase tracking-wide">Vendas ágeis, código de barras e estoque</p>
             </div>
             <div className="bg-white/5 backdrop-blur-md p-5 rounded-3xl border border-white/10 hover:bg-white/10 transition-colors group cursor-default">
               <div className="w-10 h-10 bg-purple-500/20 rounded-2xl flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
                 <BarChart3 className="text-purple-400" size={20} />
               </div>
-              <h3 className="font-bold text-sm mb-1">Relatórios Financeiros</h3>
-              <p className="text-[10px] text-slate-400 font-medium uppercase tracking-wide">Visão clara do seu lucro</p>
+              <h3 className="font-bold text-sm mb-1">Financeiro & NFC-e</h3>
+              <p className="text-[10px] text-slate-400 font-medium uppercase tracking-wide">Fluxo de caixa, lucro e nota fiscal</p>
             </div>
             <div className="bg-white/5 backdrop-blur-md p-5 rounded-3xl border border-white/10 hover:bg-white/10 transition-colors group cursor-default">
               <div className="w-10 h-10 bg-orange-500/20 rounded-2xl flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
                 <Smartphone className="text-orange-400" size={20} />
               </div>
-              <h3 className="font-bold text-sm mb-1">Acesso Mobile</h3>
-              <p className="text-[10px] text-slate-400 font-medium uppercase tracking-wide">Gerencie de onde estiver</p>
+              <h3 className="font-bold text-sm mb-1">100% Nuvem & Offline</h3>
+              <p className="text-[10px] text-slate-400 font-medium uppercase tracking-wide">Acesse no PC, tablet ou celular</p>
             </div>
           </div>
 
           {/* Rodapé Visual */}
           <div className="relative z-10 flex items-center justify-between text-[10px] text-slate-500 font-bold uppercase tracking-widest mt-12">
             <div className="flex gap-4">
-              <span>© 2024 Lojas Cloud</span>
-              <span>Termos de Uso</span>
-              <span>Privacidade</span>
+              <span>© {new Date().getFullYear()} Lojas Cloud</span>
+              <a href="#solucoes-lojas-cloud" className="hover:text-slate-300 transition-colors">Recursos</a>
+              <a href="#perguntas-frequentes" className="hover:text-slate-300 transition-colors">Dúvidas</a>
             </div>
             <div className="flex items-center gap-2">
               <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></div>
@@ -1600,8 +1611,8 @@ const App: React.FC = () => {
               <div className="w-12 h-12 bg-blue-600 rounded-2xl flex items-center justify-center mx-auto shadow-xl shadow-blue-500/30 mb-3 rotate-3">
                 <Smartphone className="text-white" size={24} />
               </div>
-              <h1 className="text-2xl font-black text-slate-900 tracking-tighter uppercase">Lojas Cloud</h1>
-              <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-1">Gestão completa para o seu negócio</p>
+              <p className="text-2xl font-black text-slate-900 tracking-tighter uppercase">Lojas Cloud</p>
+              <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-1">PDV, Estoque e Ordem de Serviço na Nuvem</p>
             </div>
 
             {/* Título do Formulário */}
@@ -1641,11 +1652,7 @@ const App: React.FC = () => {
                       onChange={e => setRegisterForm({...registerForm, storeName: e.target.value})} 
                       className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-10 pr-4 py-3 font-bold text-slate-900 outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 transition-all text-xs placeholder:text-slate-300" 
                       placeholder={
-                        registerForm.businessSegment === 'mercado' ? 'Ex: Supermercado do Povo' :
-                        registerForm.businessSegment === 'farmacia' ? 'Ex: Farmácia Central' :
-                        registerForm.businessSegment === 'restaurante' ? 'Ex: Restaurante & Petiscaria Sabor' :
-                        registerForm.businessSegment === 'academia' ? 'Ex: Iron Fitness Academia' :
-                        registerForm.businessSegment === 'vendas_online' ? 'Ex: Tendência Express E-commerce' :
+                        registerForm.businessSegment === 'lojas_varejistas' ? 'Ex: Loja Central Varejo & Variedades' :
                         'Ex: Tech Cell Assistência Técnica'
                       } 
                     />
@@ -1818,6 +1825,118 @@ const App: React.FC = () => {
             )}
           </div>
         </div>
+        </div>
+
+        {/* SEÇÃO INSTITUCIONAL & SEO PARA BUSCADORES (Google / Bing / Mobile-First) */}
+        <main id="solucoes-lojas-cloud" className="bg-slate-50 border-t border-slate-200/80 text-slate-800">
+          <section className="max-w-6xl mx-auto px-5 sm:px-8 py-12 sm:py-16 space-y-10">
+            <div className="text-center max-w-2xl mx-auto space-y-3">
+              <span className="inline-block px-3 py-1 bg-blue-100 text-blue-700 rounded-full text-[10px] font-black uppercase tracking-widest">
+                Sistema de Gestão Comercial na Nuvem
+              </span>
+              <h2 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
+                Tudo o que sua Assistência Técnica ou Loja Varejista precisa para vender mais
+              </h2>
+              <p className="text-sm text-slate-600 leading-relaxed">
+                O <strong>Lojas Cloud</strong> reúne Ordem de Serviço (O.S.), Frente de Caixa (PDV), controle de estoque, fluxo de caixa financeiro e emissão fiscal de NFC-e e NF-e em uma plataforma rápida e fácil de usar.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
+              <article className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-2.5">
+                <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
+                  <Wrench size={20} />
+                </div>
+                <h3 className="font-black text-sm text-slate-900 uppercase tracking-tight">Sistema para Assistência Técnica</h3>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Abra Ordens de Serviço (O.S.) completas para celulares, computadores e eletrônicos com check-list, fotos, garantia de peças e acompanhamento online via QR Code.
+                </p>
+              </article>
+
+              <article className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-2.5">
+                <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                  <ShoppingCart size={20} />
+                </div>
+                <h3 className="font-black text-sm text-slate-900 uppercase tracking-tight">PDV para Lojas Varejistas</h3>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Frente de caixa ágil compatível com leitor de código de barras e impressora térmica. Controle vendas, estoque, clientes, crediário e catálogo digital pelo WhatsApp.
+                </p>
+              </article>
+
+              <article className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-2.5">
+                <div className="w-10 h-10 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center">
+                  <FileText size={20} />
+                </div>
+                <h3 className="font-black text-sm text-slate-900 uppercase tracking-tight">Emissor Fiscal NFC-e & NF-e</h3>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Emita cupom fiscal eletrônico (NFC-e), nota fiscal de produto (NF-e) e nota de serviço (NFS-e) com certificado digital A1 e relatórios contábeis organizados.
+                </p>
+              </article>
+
+              <article className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-2.5">
+                <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
+                  <TrendingUp size={20} />
+                </div>
+                <h3 className="font-black text-sm text-slate-900 uppercase tracking-tight">Financeiro & Acesso Mobile</h3>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Acompanhe lucro real, despesas, entradas e comissões da equipe em tempo real no computador, notebook, tablet ou celular — inclusive com suporte offline.
+                </p>
+              </article>
+            </div>
+
+            {/* Perguntas Frequentes (alinhado com JSON-LD FAQPage) */}
+            <div id="perguntas-frequentes" className="bg-white rounded-3xl border border-slate-200/80 p-6 sm:p-8 space-y-6">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-5">
+                <div>
+                  <h2 className="text-lg sm:text-xl font-black text-slate-900 tracking-tight">Perguntas Frequentes</h2>
+                  <p className="text-xs text-slate-500 mt-0.5">Tire suas dúvidas sobre o sistema Lojas Cloud</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsRegisterMode(true);
+                    setLoginError(null);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className="px-5 py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-black uppercase text-[10px] tracking-widest shadow-lg shadow-blue-600/20 transition-all active:scale-95 cursor-pointer shrink-0"
+                >
+                  Testar Grátis por 7 Dias
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5 text-left">
+                <div className="space-y-1.5">
+                  <h3 className="font-bold text-xs sm:text-sm text-slate-900">O Lojas Cloud funciona para Assistência Técnica e Lojas Varejistas?</h3>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    Sim. Ao criar sua conta, você seleciona Assistência Técnica (O.S., bancada, peças e garantias) ou Lojas Varejistas (PDV rápido, estoque, clientes, financeiro e fiscal).
+                  </p>
+                </div>
+                <div className="space-y-1.5">
+                  <h3 className="font-bold text-xs sm:text-sm text-slate-900">Preciso instalar algum programa pesado no computador?</h3>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    Não. O sistema roda 100% na nuvem direto pelo navegador no PC, notebook, tablet ou celular e pode ser instalado como aplicativo com funcionamento offline.
+                  </p>
+                </div>
+                <div className="space-y-1.5">
+                  <h3 className="font-bold text-xs sm:text-sm text-slate-900">O sistema emite Nota Fiscal (NFC-e / NF-e) e Ordem de Serviço?</h3>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    Sim. Inclui módulo fiscal completo para NFC-e, NF-e e NFS-e, além de impressão de Ordem de Serviço e cupons em impressora térmica ou A4.
+                  </p>
+                </div>
+                <div className="space-y-1.5">
+                  <h3 className="font-bold text-xs sm:text-sm text-slate-900">Posso testar o sistema gratuitamente antes de assinar?</h3>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    Sim. Crie sua loja gratuitamente em segundos e utilize por 7 dias grátis com acesso completo para testar no dia a dia da sua empresa.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <footer className="border-t border-slate-200/80 py-6 px-5 text-center text-[11px] font-semibold text-slate-500">
+            © {new Date().getFullYear()} Lojas Cloud — Sistema PDV, Controle de Estoque e Ordem de Serviço Online para Assistência Técnica e Lojas Varejistas.
+          </footer>
+        </main>
       </div>
     );
   }
@@ -2141,45 +2260,7 @@ const App: React.FC = () => {
         {/* Desktop Top Header (Barra Superior de Status) */}
         {!isFullscreen && (
           <div className="hidden md:flex items-center justify-between px-6 py-3 bg-white border-b border-slate-100 shrink-0 z-10">
-            <div className="flex items-center gap-3">
-              {isSidebarCollapsed && (
-                <button 
-                  onClick={() => setIsSidebarCollapsed(false)}
-                  className="w-9 h-9 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl flex items-center justify-center transition-all active:scale-95 cursor-pointer shadow-xs"
-                  title="Expandir menu lateral"
-                >
-                  <Menu size={18} />
-                </button>
-              )}
-
-              {currentSegment === 'farmacia' ? (
-                <div className="flex items-center gap-2.5 px-3 py-1.5 rounded-xl border bg-teal-50/80 border-teal-200/90 shadow-2xs">
-                  <img 
-                    src="https://images.unsplash.com/photo-1587854692152-cbe660dbde88?auto=format&fit=crop&w=80&q=80" 
-                    alt="Farmácia & Medicina" 
-                    className="w-5 h-5 rounded-md object-cover border border-teal-300/80 shadow-2xs" 
-                  />
-                  <div className="flex items-center gap-2">
-                    <span className="text-[10px] font-black uppercase text-teal-950 tracking-wider">
-                      {settings.storeName || 'Farmácia & Drogaria'}
-                    </span>
-                    <span className="text-[8px] font-black uppercase px-2 py-0.5 rounded-full border bg-teal-600 text-white border-teal-500 shadow-2xs">
-                      Medicina & Saúde
-                    </span>
-                  </div>
-                </div>
-              ) : currentSegment !== 'assistencia_tecnica' ? (
-                <div className="flex items-center gap-2 px-3 py-1 rounded-xl border bg-slate-50 border-slate-200 shadow-xs">
-                  <div className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: segmentConfig.themePrimary }} />
-                  <span className="text-[10px] font-black uppercase text-slate-700 tracking-wider">
-                    {segmentConfig.shortName}
-                  </span>
-                  <span className={`text-[8px] font-black uppercase px-2 py-0.5 rounded-full border ${segmentConfig.badgeColor}`}>
-                    {segmentConfig.badgeText}
-                  </span>
-                </div>
-              ) : null}
-            </div>
+            <div />
 
             <div className="flex items-center gap-2.5">
               {/* Botão de instalar app ocultado conforme solicitação do usuário */}

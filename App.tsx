@@ -206,6 +206,16 @@ const App: React.FC = () => {
   const [touchStartX, setTouchStartX] = useState<number | null>(null);
   const [touchStartY, setTouchStartY] = useState<number | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [timeLeft, setTimeLeft] = useState(15 * 60);
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setTimeLeft(prev => (prev > 0 ? prev - 1 : 15 * 60));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const minutes = Math.floor(timeLeft / 60);
+  const seconds = timeLeft % 60;
+  const formattedTime = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
 
   useEffect(() => {
     const handleFsChange = () => {
@@ -1521,112 +1531,139 @@ const App: React.FC = () => {
     return (
       <div className="min-h-screen bg-white flex flex-col font-sans">
         <div className="flex flex-1 min-h-screen">
-        {/* LADO ESQUERDO - VISUAL (Desktop) */}
-        <div className="hidden lg:flex w-1/2 bg-slate-900 relative overflow-hidden flex-col justify-between p-12 text-white">
-          {/* Imagem de Fundo com Overlay */}
+        {/* LADO ESQUERDO - LANDING PAGE DE VENDAS (Desktop) */}
+        <div className="hidden lg:flex w-1/2 bg-slate-950 relative overflow-hidden flex-col justify-between p-10 xl:p-12 text-white">
+          {/* Imagem de Fundo com Overlay Gradiente Profissional */}
           <div className="absolute inset-0 z-0">
             <img 
-              src="https://picsum.photos/seed/retail_store/1920/1080" 
-              className="w-full h-full object-cover opacity-40 mix-blend-overlay"
-              alt="Sistema na nuvem Lojas Cloud para Assistência Técnica e Lojas Varejistas"
+              src="https://images.unsplash.com/photo-1581092160607-ee22621dd758?auto=format&fit=crop&w=1920&q=80" 
+              className="w-full h-full object-cover opacity-20 mix-blend-luminosity scale-105 transform hover:scale-100 transition-transform duration-1000"
+              alt="Assistência Técnica e Lojas Varejistas"
               referrerPolicy="no-referrer"
             />
-            <div className="absolute inset-0 bg-gradient-to-t from-slate-900 via-slate-900/80 to-slate-900/40"></div>
+            <div className="absolute inset-0 bg-gradient-to-tr from-slate-950 via-slate-900/95 to-blue-950/80"></div>
+            <div className="absolute -top-40 -left-40 w-96 h-96 bg-blue-600/20 rounded-full blur-3xl pointer-events-none"></div>
+            <div className="absolute -bottom-40 -right-40 w-96 h-96 bg-indigo-600/20 rounded-full blur-3xl pointer-events-none"></div>
           </div>
 
-          {/* Conteúdo de Marketing */}
-          <div className="relative z-10 animate-in slide-in-from-left-10 duration-700">
-            <div className="flex items-center gap-3 mb-8">
-              <div className="w-12 h-12 bg-blue-600 rounded-2xl flex items-center justify-center shadow-lg shadow-blue-500/20">
+          {/* Topo: Timer Relâmpago 15 Minutos (Desconto 20%) */}
+          <div className="relative z-10 bg-gradient-to-r from-amber-500/20 via-orange-500/25 to-red-500/20 border border-amber-500/40 backdrop-blur-xl p-3.5 rounded-2xl flex items-center justify-between gap-3 shadow-2xl animate-pulse">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-amber-500 text-slate-950 flex items-center justify-center font-black text-xs shrink-0 shadow-lg">
+                🔥
+              </div>
+              <div className="min-w-0">
+                <p className="text-[10px] font-black uppercase text-amber-300 tracking-wider">Desconto Relâmpago de Até 20% OFF</p>
+                <p className="text-[9px] text-slate-300 truncate">Válido no Plano Trimestral para novos lojistas</p>
+              </div>
+            </div>
+            <div className="bg-slate-950/80 border border-amber-500/50 px-3 py-1.5 rounded-xl font-mono font-black text-xs text-amber-400 tracking-wider shadow-inner shrink-0">
+              ⏰ {formattedTime}
+            </div>
+          </div>
+
+          {/* Conteúdo Principal & Proposta de Valor */}
+          <div className="relative z-10 my-4 animate-in slide-in-from-left-10 duration-700">
+            <div className="flex items-center gap-3 mb-4">
+              <div className="w-12 h-12 bg-gradient-to-tr from-blue-600 to-indigo-600 rounded-2xl flex items-center justify-center shadow-xl shadow-blue-500/30 border border-blue-400/30">
                 <Smartphone className="text-white" size={24} />
               </div>
-              <span className="font-black text-2xl tracking-tighter uppercase">Lojas Cloud</span>
+              <div>
+                <span className="font-black text-2xl tracking-tighter uppercase block bg-gradient-to-r from-white via-slate-100 to-blue-200 bg-clip-text text-transparent">Lojas Cloud</span>
+                <span className="text-[9px] font-bold text-blue-400 uppercase tracking-widest">O Sistema Nº1 para Assistências & Varejo</span>
+              </div>
             </div>
             
-            <h1 className="text-5xl font-black tracking-tight leading-tight mb-6">
-              Sistema completo para <br/>
-              <span className="text-blue-500">sua loja na nuvem.</span>
+            <h1 className="text-3xl xl:text-4xl font-black tracking-tight leading-tight mb-3">
+              Revolucione sua loja com <br/>
+              <span className="bg-gradient-to-r from-blue-400 via-indigo-300 to-cyan-400 bg-clip-text text-transparent">tecnologia de ponta na nuvem.</span>
             </h1>
-            <p className="text-slate-300 text-lg max-w-lg leading-relaxed font-medium">
-              Ideal para <strong>Assistência Técnica</strong> e <strong>Lojas Varejistas</strong>. Controle de Ordem de Serviço (O.S.), PDV rápido, estoque, financeiro e emissão de NFC-e/NF-e em qualquer dispositivo.
+            <p className="text-slate-300 text-xs xl:text-sm max-w-lg leading-relaxed font-medium">
+              Conheça nossos diferenciais exclusivos projetados para disparar suas vendas e blindar seu negócio.
             </p>
           </div>
 
-          {/* Grid de Recursos */}
-          <div className="relative z-10 grid grid-cols-2 gap-4 mt-12 animate-in slide-in-from-bottom-10 duration-1000 delay-200">
-            <div className="bg-white/5 backdrop-blur-md p-5 rounded-3xl border border-white/10 hover:bg-white/10 transition-colors group cursor-default">
-              <div className="w-10 h-10 bg-blue-500/20 rounded-2xl flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
-                <Wrench className="text-blue-400" size={20} />
+          {/* Grid de Diferenciais Exclusivos */}
+          <div className="relative z-10 grid grid-cols-2 gap-2.5 my-2">
+            <div className="bg-white/[0.07] backdrop-blur-xl p-3 rounded-2xl border border-white/10 hover:bg-white/[0.12] transition-all group">
+              <div className="w-7 h-7 bg-blue-500/20 rounded-lg flex items-center justify-center mb-1.5 text-blue-400 font-bold">
+                📸
               </div>
-              <h3 className="font-bold text-sm mb-1">Ordem de Serviço (O.S.)</h3>
-              <p className="text-[10px] text-slate-400 font-medium uppercase tracking-wide">Bancada técnica, garantia e QR Code</p>
+              <h3 className="font-black text-[11px] uppercase tracking-wider text-white mb-0.5">O.S. com Fotos</h3>
+              <p className="text-[8.5px] text-slate-400 leading-tight">Registro fotográfico de entrada e saída do celular.</p>
             </div>
-            <div className="bg-white/5 backdrop-blur-md p-5 rounded-3xl border border-white/10 hover:bg-white/10 transition-colors group cursor-default">
-              <div className="w-10 h-10 bg-emerald-500/20 rounded-2xl flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
-                <ShoppingCart className="text-emerald-400" size={20} />
+
+            <div className="bg-white/[0.07] backdrop-blur-xl p-3 rounded-2xl border border-white/10 hover:bg-white/[0.12] transition-all group">
+              <div className="w-7 h-7 bg-emerald-500/20 rounded-lg flex items-center justify-center mb-1.5 text-emerald-400 font-bold">
+                🔗
               </div>
-              <h3 className="font-bold text-sm mb-1">PDV Frente de Caixa</h3>
-              <p className="text-[10px] text-slate-400 font-medium uppercase tracking-wide">Vendas ágeis, código de barras e estoque</p>
+              <h3 className="font-black text-[11px] uppercase tracking-wider text-white mb-0.5">Link para Cliente</h3>
+              <p className="text-[8.5px] text-slate-400 leading-tight">Acompanhamento de O.S. em tempo real pelo cliente.</p>
             </div>
-            <div className="bg-white/5 backdrop-blur-md p-5 rounded-3xl border border-white/10 hover:bg-white/10 transition-colors group cursor-default">
-              <div className="w-10 h-10 bg-purple-500/20 rounded-2xl flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
-                <BarChart3 className="text-purple-400" size={20} />
+
+            <div className="bg-white/[0.07] backdrop-blur-xl p-3 rounded-2xl border border-white/10 hover:bg-white/[0.12] transition-all group">
+              <div className="w-7 h-7 bg-purple-500/20 rounded-lg flex items-center justify-center mb-1.5 text-purple-400 font-bold">
+                🛠️
               </div>
-              <h3 className="font-bold text-sm mb-1">Financeiro & NFC-e</h3>
-              <p className="text-[10px] text-slate-400 font-medium uppercase tracking-wide">Fluxo de caixa, lucro e nota fiscal</p>
+              <h3 className="font-black text-[11px] uppercase tracking-wider text-white mb-0.5">Bancada ADB & Vírus</h3>
+              <p className="text-[8.5px] text-slate-400 leading-tight">Ferramentas avançadas para remoção de vírus Android.</p>
             </div>
-            <div className="bg-white/5 backdrop-blur-md p-5 rounded-3xl border border-white/10 hover:bg-white/10 transition-colors group cursor-default">
-              <div className="w-10 h-10 bg-orange-500/20 rounded-2xl flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
-                <Smartphone className="text-orange-400" size={20} />
+
+            <div className="bg-white/[0.07] backdrop-blur-xl p-3 rounded-2xl border border-white/10 hover:bg-white/[0.12] transition-all group">
+              <div className="w-7 h-7 bg-orange-500/20 rounded-lg flex items-center justify-center mb-1.5 text-orange-400 font-bold">
+                💻
               </div>
-              <h3 className="font-bold text-sm mb-1">100% Nuvem & Offline</h3>
-              <p className="text-[10px] text-slate-400 font-medium uppercase tracking-wide">Acesse no PC, tablet ou celular</p>
+              <h3 className="font-black text-[11px] uppercase tracking-wider text-white mb-0.5">App para PC & Offline</h3>
+              <p className="text-[8.5px] text-slate-400 leading-tight">Aplicativo próprio para PC e acesso online/offline.</p>
             </div>
           </div>
 
-          {/* Rodapé Visual */}
-          <div className="relative z-10 flex items-center justify-between text-[10px] text-slate-500 font-bold uppercase tracking-widest mt-12">
-            <div className="flex gap-4">
-              <span>© {new Date().getFullYear()} Lojas Cloud</span>
-              <a href="#solucoes-lojas-cloud" className="hover:text-slate-300 transition-colors">Recursos</a>
-              <a href="#perguntas-frequentes" className="hover:text-slate-300 transition-colors">Dúvidas</a>
-            </div>
+          {/* Rodapé da Landing */}
+          <div className="relative z-10 flex items-center justify-between text-[10px] text-slate-400 font-bold uppercase tracking-widest pt-4 border-t border-white/10">
             <div className="flex items-center gap-2">
-              <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></div>
-              <span className="text-emerald-500">Sistema Online</span>
+              <span>© {new Date().getFullYear()} Lojas Cloud</span>
+              <span className="text-blue-400">• +1.250 Lojas</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <div className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></div>
+              <span className="text-emerald-400">Servidores Online</span>
             </div>
           </div>
         </div>
 
         {/* LADO DIREITO - FORMULÁRIO (Login/Registro) */}
-        <div className="w-full lg:w-1/2 flex flex-col justify-center p-4 lg:p-12 bg-white relative min-h-screen overflow-y-auto">
+        <div className="w-full lg:w-1/2 flex flex-col justify-center p-6 lg:p-16 bg-gradient-to-b from-slate-50/50 via-white to-white relative min-h-screen overflow-y-auto">
           {/* Background Pattern (Mobile) */}
           <div className="absolute inset-0 lg:hidden z-0 opacity-5 pointer-events-none">
              <div className="absolute inset-0 bg-[radial-gradient(#2563eb_1px,transparent_1px)] [background-size:16px_16px]"></div>
           </div>
 
-          <div className="w-full max-w-md mx-auto space-y-4 lg:space-y-8 animate-in slide-in-from-right-10 duration-700 relative z-10 py-4 lg:py-0">
+          <div className="w-full max-w-md mx-auto space-y-6 lg:space-y-8 animate-in slide-in-from-right-10 duration-700 relative z-10 py-6 lg:py-0">
             {/* Cabeçalho Mobile */}
-            <div className="lg:hidden text-center mb-4">
-              <div className="w-12 h-12 bg-blue-600 rounded-2xl flex items-center justify-center mx-auto shadow-xl shadow-blue-500/30 mb-3 rotate-3">
-                <Smartphone className="text-white" size={24} />
+            <div className="lg:hidden text-center mb-6">
+              <div className="w-14 h-14 bg-gradient-to-tr from-blue-600 to-indigo-600 rounded-3xl flex items-center justify-center mx-auto shadow-2xl shadow-blue-500/30 mb-3 rotate-3">
+                <Smartphone className="text-white" size={26} />
               </div>
-              <p className="text-2xl font-black text-slate-900 tracking-tighter uppercase">Lojas Cloud</p>
+              <p className="text-3xl font-black text-slate-900 tracking-tighter uppercase bg-gradient-to-r from-blue-600 to-indigo-600 bg-clip-text text-transparent">Lojas Cloud</p>
               <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-1">PDV, Estoque e Ordem de Serviço na Nuvem</p>
             </div>
 
             {/* Título do Formulário */}
-            <div className="space-y-1 lg:space-y-2 text-center lg:text-left">
-              <h2 className="text-xl lg:text-3xl font-black text-slate-900 tracking-tight">
-                {isRegisterMode ? 'Crie sua conta grátis' : 'Bem-vindo'}
+            <div className="space-y-2 text-center lg:text-left bg-white p-6 lg:p-0 rounded-3xl lg:rounded-none shadow-sm lg:shadow-none border lg:border-none border-slate-100">
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-blue-50 text-blue-700 rounded-full text-[9px] font-black uppercase tracking-widest mb-1">
+                <Sparkles size={12} className="text-blue-600" />
+                <span>Painel de Acesso Seguro</span>
+              </div>
+              <h2 className="text-2xl lg:text-4xl font-black text-slate-900 tracking-tight">
+                {isRegisterMode ? 'Crie sua conta grátis' : 'Bem-vindo de volta'}
               </h2>
-              <p className="text-xs lg:text-base text-slate-500 font-medium">
-                {isRegisterMode ? 'Comece seus 7 dias de teste agora mesmo.' : 'Digite suas credenciais para acessar o painel.'}
+              <p className="text-xs lg:text-sm text-slate-500 font-medium">
+                {isRegisterMode ? 'Comece seus 7 dias de teste agora mesmo sem compromisso.' : 'Entre com suas credenciais para gerenciar sua loja.'}
               </p>
               {!isRegisterMode && (
-                <div className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 text-blue-700 rounded-xl text-[10px] font-bold border border-blue-200/70">
-                  <ShieldCheck size={14} className="text-blue-600 shrink-0" />
-                  <span>Login unificado: Lojistas, Colaboradores e Revendedores</span>
+                <div className="inline-flex items-center gap-2 px-3 py-2 bg-blue-50/80 text-blue-800 rounded-2xl text-[10px] font-bold border border-blue-200/80 mt-2 shadow-2xs">
+                  <ShieldCheck size={15} className="text-blue-600 shrink-0" />
+                  <span>Acesso unificado: Lojistas, Colaboradores e Revendedores</span>
                 </div>
               )}
             </div>

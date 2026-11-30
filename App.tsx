@@ -206,16 +206,7 @@ const App: React.FC = () => {
   const [touchStartX, setTouchStartX] = useState<number | null>(null);
   const [touchStartY, setTouchStartY] = useState<number | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [timeLeft, setTimeLeft] = useState(15 * 60);
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setTimeLeft(prev => (prev > 0 ? prev - 1 : 15 * 60));
-    }, 1000);
-    return () => clearInterval(timer);
-  }, []);
-  const minutes = Math.floor(timeLeft / 60);
-  const seconds = timeLeft % 60;
-  const formattedTime = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+
 
   useEffect(() => {
     const handleFsChange = () => {
@@ -1546,21 +1537,7 @@ const App: React.FC = () => {
             <div className="absolute -bottom-40 -right-40 w-96 h-96 bg-indigo-600/20 rounded-full blur-3xl pointer-events-none"></div>
           </div>
 
-          {/* Topo: Timer Relâmpago 15 Minutos (Desconto 20%) */}
-          <div className="relative z-10 bg-gradient-to-r from-amber-500/20 via-orange-500/25 to-red-500/20 border border-amber-500/40 backdrop-blur-xl p-3.5 rounded-2xl flex items-center justify-between gap-3 shadow-2xl animate-pulse">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-xl bg-amber-500 text-slate-950 flex items-center justify-center font-black text-xs shrink-0 shadow-lg">
-                🔥
-              </div>
-              <div className="min-w-0">
-                <p className="text-[10px] font-black uppercase text-amber-300 tracking-wider">Desconto Relâmpago de Até 20% OFF</p>
-                <p className="text-[9px] text-slate-300 truncate">Válido no Plano Trimestral para novos lojistas</p>
-              </div>
-            </div>
-            <div className="bg-slate-950/80 border border-amber-500/50 px-3 py-1.5 rounded-xl font-mono font-black text-xs text-amber-400 tracking-wider shadow-inner shrink-0">
-              ⏰ {formattedTime}
-            </div>
-          </div>
+
 
           {/* Conteúdo Principal & Proposta de Valor */}
           <div className="relative z-10 my-4 animate-in slide-in-from-left-10 duration-700">

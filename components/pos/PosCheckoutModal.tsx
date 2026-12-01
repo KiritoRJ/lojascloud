@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { CreditCard, Banknote, QrCode, Minus, Plus, X, User as UserIcon, AlertTriangle, FileText, CheckCircle2, Loader2 } from 'lucide-react';
 import { formatCurrency } from '../../utils';
 
@@ -81,63 +81,119 @@ export const PosCheckoutModal: React.FC<PosCheckoutModalProps> = ({
   const discountInputRef = useRef<HTMLInputElement | null>(null);
   const surchargeInputRef = useRef<HTMLInputElement | null>(null);
 
+  const formatEditableAmount = (val: number) => {
+    if (!val || val <= 0) return '';
+    return Number.isInteger(val) ? String(val) : val.toFixed(2).replace('.', ',');
+  };
+
+  const firstAmount = paymentEntries[0]?.amount ?? 0;
+  const [firstAmountText, setFirstAmountText] = useState<string>(() => formatEditableAmount(firstAmount));
+
+  useEffect(() => {
+    const parsedLocal = parseFloat(firstAmountText.replace(',', '.'));
+    const normalizedLocal = Number.isFinite(parsedLocal) ? parsedLocal : 0;
+    if (document.activeElement !== amountInputRef.current || Math.abs(normalizedLocal - firstAmount) > 0.0001) {
+      setFirstAmountText(formatEditableAmount(firstAmount));
+    }
+  }, [firstAmount]);
+
+  const focusAndSelectAmountInput = () => {
+    const input = amountInputRef.current;
+    if (!input) return;
+    input.focus();
+    input.select();
+    try {
+      input.setSelectionRange(0, input.value.length);
+    } catch {}
+    requestAnimationFrame(() => {
+      if (amountInputRef.current) {
+        amountInputRef.current.focus();
+        amountInputRef.current.select();
+        try {
+          amountInputRef.current.setSelectionRange(0, amountInputRef.current.value.length);
+        } catch {}
+      }
+    });
+  };
+
   const selectSingleMethod = (method: 'Dinheiro' | 'Cartão' | 'PIX') => {
     setPaymentEntries([{ method, amount: finalTotal, installments: method === 'Cartão' ? 1 : undefined }]);
   };
 
   useEffect(() => {
+    const isEditable = (el: HTMLElement | null) => {
+      if (!el) return false;
+      const tag = el.tagName.toUpperCase();
+      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+    };
+
     const handleKeyDown = (e: KeyboardEvent) => {
-      const activeTag = (document.activeElement?.tagName || '').toUpperCase();
-      const isInField = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT';
+      const targetEl = e.target as HTMLElement | null;
+      const activeEl = document.activeElement as HTMLElement | null;
+      const activeTag = (activeEl?.tagName || '').toUpperCase();
+      const isInField = isEditable(activeEl) || isEditable(targetEl);
 
       if (e.key === 'F1') {
         e.preventDefault();
+        e.stopPropagation();
         selectSingleMethod('Dinheiro');
       } else if (e.key === 'F2') {
         e.preventDefault();
+        e.stopPropagation();
         selectSingleMethod('Cartão');
       } else if (e.key === 'F3') {
         e.preventDefault();
+        e.stopPropagation();
         selectSingleMethod('PIX');
       } else if (e.key === 'F4') {
         e.preventDefault();
-        amountInputRef.current?.focus();
-        amountInputRef.current?.select();
+        e.stopPropagation();
+        focusAndSelectAmountInput();
       } else if (e.key === 'F5') {
         e.preventDefault();
+        e.stopPropagation();
         discountInputRef.current?.focus();
         discountInputRef.current?.select();
       } else if (e.key === 'F6') {
         e.preventDefault();
+        e.stopPropagation();
         surchargeInputRef.current?.focus();
         surchargeInputRef.current?.select();
       } else if (e.key === 'F8') {
         e.preventDefault();
+        e.stopPropagation();
         if (paymentEntries.length < 2) addPaymentEntry();
       } else if (e.key === 'F10') {
         e.preventDefault();
+        e.stopPropagation();
         if (isPaidInFull && !isSubmittingSale) onFinalizeSale();
       } else if (e.key === 'Enter') {
         if (e.ctrlKey || e.metaKey || activeTag !== 'SELECT') {
           if (isPaidInFull && !isSubmittingSale) {
             e.preventDefault();
+            e.stopPropagation();
             onFinalizeSale();
           }
         }
       } else if (e.key === 'Escape') {
         e.preventDefault();
+        e.stopPropagation();
         if (!isSubmittingSale) onClose();
-      } else if (!isInField && ['1', '2', '3', '4', '5'].includes(e.key)) {
+      } else if (isInField) {
+        // Impede que qualquer outro atalho do sistema/PDV seja acionado ao digitar números ou texto nos campos
+        e.stopPropagation();
+      } else if (!e.altKey && !e.ctrlKey && !e.metaKey && ['1', '2', '3', '4', '5'].includes(e.key)) {
         const idx = Number(e.key) - 1;
         if (paymentEntries[0]?.method === 'Dinheiro' && quickCashValues[idx] !== undefined) {
           e.preventDefault();
+          e.stopPropagation();
           updatePaymentEntry(0, 'amount', quickCashValues[idx]);
         }
       }
     };
 
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
   }, [finalTotal, paymentEntries, quickCashValues, isPaidInFull, isSubmittingSale]);
 
   return (
@@ -278,15 +334,46 @@ export const PosCheckoutModal: React.FC<PosCheckoutModalProps> = ({
                     )}
                     <span>R$</span>
                   </span>
-                  <input
-                    ref={index === 0 ? amountInputRef : undefined}
-                    type="number"
-                    step="any"
-                    value={entry.amount || ''}
-                    onChange={(e) => updatePaymentEntry(index, 'amount', Number(e.target.value))}
-                    className={`w-full bg-white ${index === 0 ? 'pl-14' : 'pl-8'} pr-3 py-1.5 rounded-lg border border-slate-200 font-mono font-black text-right text-xs outline-none focus:border-emerald-500`}
-                    placeholder="0.00"
-                  />
+                  {index === 0 ? (
+                    <input
+                      ref={amountInputRef}
+                      type="text"
+                      inputMode="decimal"
+                      value={firstAmountText}
+                      onFocus={(e) => {
+                        const el = e.currentTarget;
+                        el.select();
+                        try {
+                          el.setSelectionRange(0, el.value.length);
+                        } catch {}
+                      }}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        const cleaned = raw.replace(/[^0-9.,]/g, '');
+                        const parts = cleaned.split(/[.,]/);
+                        const normalizedText = parts.length > 2
+                          ? `${parts[0]}${cleaned.includes(',') ? ',' : '.'}${parts.slice(1).join('')}`
+                          : cleaned;
+                        setFirstAmountText(normalizedText);
+                        const numericVal = parseFloat(normalizedText.replace(',', '.'));
+                        updatePaymentEntry(0, 'amount', Number.isFinite(numericVal) ? numericVal : 0);
+                      }}
+                      onBlur={() => {
+                        setFirstAmountText(formatEditableAmount(firstAmount));
+                      }}
+                      className="w-full bg-white pl-14 pr-3 py-1.5 rounded-lg border border-slate-200 font-mono font-black text-right text-xs outline-none focus:border-emerald-500"
+                      placeholder="0,00"
+                    />
+                  ) : (
+                    <input
+                      type="number"
+                      step="any"
+                      value={entry.amount || ''}
+                      onChange={(e) => updatePaymentEntry(index, 'amount', Number(e.target.value))}
+                      className="w-full bg-white pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 font-mono font-black text-right text-xs outline-none focus:border-emerald-500"
+                      placeholder="0.00"
+                    />
+                  )}
                 </div>
 
                 {paymentEntries.length > 1 && (

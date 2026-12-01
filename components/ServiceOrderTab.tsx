@@ -2896,8 +2896,8 @@ const ServiceOrderTab: React.FC<Props> = ({
       )}
 
       {/* MODAL DE CONFIRMAÇÃO DE SAÍDA COM DADOS PREENCHIDOS */}
-      {showExitConfirmModal && (
-        <div className="fixed inset-0 bg-slate-950/85 z-[100] flex items-center justify-center p-4 backdrop-blur-md animate-in fade-in">
+      {showExitConfirmModal && typeof document !== 'undefined' && createPortal(
+        <div className="fixed inset-0 bg-slate-950/85 z-[10050] flex items-center justify-center p-4 backdrop-blur-md animate-in fade-in">
           <div className="bg-white w-full max-w-sm rounded-[2.5rem] p-6 shadow-2xl space-y-4 border border-slate-100 animate-in zoom-in-95">
             <div className="w-14 h-14 bg-amber-100 text-amber-600 rounded-2xl flex items-center justify-center mx-auto shadow-sm">
               <AlertTriangle size={28} />
@@ -2914,20 +2914,21 @@ const ServiceOrderTab: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={() => setShowExitConfirmModal(false)}
-                className="w-full py-3.5 px-4 bg-slate-900 hover:bg-slate-800 text-white font-black rounded-2xl text-xs uppercase tracking-wide shadow-md transition-all active:scale-95"
+                className="w-full py-3.5 px-4 bg-slate-900 hover:bg-slate-800 text-white font-black rounded-2xl text-xs uppercase tracking-wide shadow-md transition-all active:scale-95 cursor-pointer"
               >
                 Continuar Editando
               </button>
               <button
                 type="button"
                 onClick={handleConfirmExit}
-                className="w-full py-3 px-4 bg-red-50 hover:bg-red-100 text-red-600 font-black rounded-2xl text-xs uppercase tracking-wide transition-all active:scale-95"
+                className="w-full py-3 px-4 bg-red-50 hover:bg-red-100 text-red-600 font-black rounded-2xl text-xs uppercase tracking-wide transition-all active:scale-95 cursor-pointer"
               >
                 Descartar e Sair
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* MODAL DE VISUALIZAÇÃO DE FOTOS */}
@@ -2997,7 +2998,7 @@ const ServiceOrderTab: React.FC<Props> = ({
 
       {/* MODAL FOTO FULLSCREEN */}
       {fullScreenPhoto && (
-        <div className="fixed inset-0 bg-black z-[200] flex flex-col animate-in fade-in" onClick={() => setFullScreenPhoto(null)}>
+        <div className="fixed inset-0 bg-black z-[10060] flex flex-col animate-in fade-in" onClick={() => setFullScreenPhoto(null)}>
           <div className="p-6 flex items-center justify-between bg-black/20 backdrop-blur-sm">
             <h3 className="text-white font-black uppercase text-xs tracking-widest">Visualização em Tamanho Real</h3>
             <button onClick={() => setFullScreenPhoto(null)} className="p-2 bg-white/10 text-white rounded-full"><X size={24} /></button>

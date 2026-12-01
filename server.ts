@@ -823,12 +823,13 @@ app.post('/api/auth/register-tenant', async (req, res) => {
 
     const hashedPassword = await hashPassword(cleanPassword);
     
-    const trialDays = Number(requestedTrialDays) || 7;
+    const globalSettings = await OnlineDB.getGlobalSettings();
+    const configuredTrialDays = Number(globalSettings.trial?.trialDays) || 7;
+    const trialDays = Number(requestedTrialDays) || configuredTrialDays;
     const expiresAt = new Date();
     expiresAt.setDate(expiresAt.getDate() + trialDays);
-    expiresAt.setHours(23, 59, 59, 999); // Final do 7º dia de teste
+    expiresAt.setHours(23, 59, 59, 999); // Final do dia de teste
 
-    const globalSettings = await OnlineDB.getGlobalSettings();
     const trialLimits = globalSettings.trial || { maxUsers: 1000, maxOS: 1000, maxProducts: 1000 };
 
     const parsedMonthly = customMonthlyPrice ? Number(customMonthlyPrice) : null;

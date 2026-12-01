@@ -73,7 +73,7 @@ export class OnlineDB {
         monthly: { price: 49.90, maxUsers: 2, maxOS: 999, maxProducts: 999 },
         quarterly: { price: 129.90, maxUsers: 999, maxOS: 999, maxProducts: 999 },
         yearly: { price: 499.00, maxUsers: 999, maxOS: 999, maxProducts: 999 },
-        trial: { maxUsers: 1000, maxOS: 1000, maxProducts: 1000 },
+        trial: { maxUsers: 1000, maxOS: 1000, maxProducts: 1000, trialDays: 7 },
         supportPhone: '5511999999999',
         aiPackages: {
           package50: { price: 14.90, credits: 50 },
@@ -108,7 +108,7 @@ export class OnlineDB {
         monthly: { price: 49.90, maxUsers: 2, maxOS: 999, maxProducts: 999 },
         quarterly: { price: 129.90, maxUsers: 999, maxOS: 999, maxProducts: 999 },
         yearly: { price: 499.00, maxUsers: 999, maxOS: 999, maxProducts: 999 },
-        trial: { maxUsers: 1000, maxOS: 1000, maxProducts: 1000 },
+        trial: { maxUsers: 1000, maxOS: 1000, maxProducts: 1000, trialDays: 7 },
         supportPhone: '5511999999999',
         aiPackages: {
           package50: { price: 14.90, credits: 50 },

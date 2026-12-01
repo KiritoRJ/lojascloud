@@ -30,6 +30,8 @@ interface PosTicketProps {
   theme?: 'dark' | 'light';
   terminalNumber?: number;
   terminalName?: string;
+  selectedCartIndex?: number;
+  onSelectCartIndex?: (index: number) => void;
 }
 
 export const PosTicket: React.FC<PosTicketProps> = ({
@@ -53,7 +55,9 @@ export const PosTicket: React.FC<PosTicketProps> = ({
   onSelectProduct,
   theme = 'dark',
   terminalNumber,
-  terminalName
+  terminalName,
+  selectedCartIndex = 0,
+  onSelectCartIndex
 }) => {
   const isDark = theme === 'dark';
 
@@ -89,16 +93,27 @@ export const PosTicket: React.FC<PosTicketProps> = ({
         </div>
 
         {cart.length > 0 && (
-          <button 
-            onClick={onClearCart} 
-            className={`p-1.5 rounded-lg transition-colors text-[9px] font-bold uppercase flex items-center gap-1 ${
-              isDark ? 'text-slate-400 hover:text-red-400 hover:bg-slate-800' : 'text-slate-400 hover:text-red-600 hover:bg-red-50'
-            }`}
-            title="Cancelar Cupom e Limpar Itens (F4)"
-          >
-            <Trash2 size={12} />
-            <span className="hidden sm:inline font-mono">F4</span>
-          </button>
+          <div className="flex items-center gap-1.5">
+            <span
+              className={`hidden sm:inline-flex items-center gap-1 text-[8px] font-mono px-1.5 py-0.5 rounded border ${
+                isDark ? 'bg-slate-800 text-blue-300 border-slate-700' : 'bg-blue-50 text-blue-700 border-blue-200'
+              }`}
+              title="Pressione F3 para alternar o item selecionado no cupom e usar + / - / Del"
+            >
+              F3 Item
+            </span>
+            <button 
+              type="button"
+              onClick={onClearCart} 
+              className={`p-1.5 rounded-lg transition-colors text-[9px] font-bold uppercase flex items-center gap-1 cursor-pointer ${
+                isDark ? 'text-slate-400 hover:text-red-400 hover:bg-slate-800' : 'text-slate-400 hover:text-red-600 hover:bg-red-50'
+              }`}
+              title="Cancelar Cupom e Limpar Itens (F4)"
+            >
+              <Trash2 size={12} />
+              <span className="hidden sm:inline font-mono">F4</span>
+            </button>
+          </div>
         )}
       </div>
 
@@ -127,17 +142,26 @@ export const PosTicket: React.FC<PosTicketProps> = ({
             const eff = getProductEffectivePrice(item.product);
             const lineTotal = eff * item.quantity;
             const seqNumber = String(index + 1).padStart(3, '0');
+            const isSelected = index === selectedCartIndex;
 
             return (
               <div 
                 key={item.product.id} 
-                onClick={() => onSelectProduct?.(item.product)}
-                className="bg-slate-50/70 hover:bg-slate-100/90 p-2 rounded-xl border border-slate-200/70 transition-colors group text-slate-800 cursor-pointer"
-                title="Clique para exibir foto grande e detalhes deste produto"
+                onClick={() => {
+                  onSelectCartIndex?.(index);
+                  onSelectProduct?.(item.product);
+                }}
+                className={`p-2 rounded-xl border transition-all group text-slate-800 cursor-pointer ${
+                  isSelected
+                    ? 'bg-blue-50/80 border-blue-500 ring-1 ring-blue-500/70'
+                    : 'bg-slate-50/70 hover:bg-slate-100/90 border-slate-200/70'
+                }`}
+                title="Clique para selecionar este item (ou F3 no teclado)"
               >
                 <div className="grid grid-cols-12 items-center gap-1.5">
-                  <div className="col-span-2 font-mono text-[9px] font-bold text-slate-400">
-                    {seqNumber}
+                  <div className="col-span-2 font-mono text-[9px] font-bold text-slate-400 flex items-center gap-1">
+                    {isSelected && <span className="w-1.5 h-1.5 rounded-full bg-blue-600 shrink-0" />}
+                    <span>{seqNumber}</span>
                   </div>
                   <div className="col-span-5 min-w-0">
                     <p className="text-[10px] font-bold uppercase truncate leading-tight text-slate-900" title={item.product.name}>
@@ -159,14 +183,23 @@ export const PosTicket: React.FC<PosTicketProps> = ({
 
                 {/* Linha de Ações Rápidas do Item */}
                 <div className="flex items-center justify-between mt-1.5 pt-1 border-t border-slate-200/60 text-[8px]">
-                  <span className="text-slate-400 font-medium">
-                    Unit: {formatCurrency(eff)}
+                  <span className="text-slate-400 font-medium flex items-center gap-1.5">
+                    <span>Unit: {formatCurrency(eff)}</span>
+                    {isSelected && (
+                      <span className="font-mono text-[7.5px] font-bold text-blue-700 bg-blue-100 px-1 py-0.2 rounded">
+                        [- / + / Del]
+                      </span>
+                    )}
                   </span>
-                  <div className="flex items-center gap-1">
+                  <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
                     <button 
-                      onClick={() => onUpdateQuantity(item.product.id, -1)}
-                      className="w-5 h-5 flex items-center justify-center bg-white hover:bg-slate-200 rounded border border-slate-200 text-slate-600 transition-colors active:scale-90"
-                      title="Diminuir quantidade"
+                      type="button"
+                      onClick={() => {
+                        onSelectCartIndex?.(index);
+                        onUpdateQuantity(item.product.id, -1);
+                      }}
+                      className="w-5 h-5 flex items-center justify-center bg-white hover:bg-slate-200 rounded border border-slate-200 text-slate-600 transition-colors active:scale-90 cursor-pointer"
+                      title="Diminuir quantidade (-)"
                     >
                       <Minus size={9} />
                     </button>
@@ -174,16 +207,21 @@ export const PosTicket: React.FC<PosTicketProps> = ({
                       {item.quantity}
                     </span>
                     <button 
-                      onClick={() => onUpdateQuantity(item.product.id, 1)}
-                      className="w-5 h-5 flex items-center justify-center bg-white hover:bg-slate-200 rounded border border-slate-200 text-slate-600 transition-colors active:scale-90"
-                      title="Aumentar quantidade"
+                      type="button"
+                      onClick={() => {
+                        onSelectCartIndex?.(index);
+                        onUpdateQuantity(item.product.id, 1);
+                      }}
+                      className="w-5 h-5 flex items-center justify-center bg-white hover:bg-slate-200 rounded border border-slate-200 text-slate-600 transition-colors active:scale-90 cursor-pointer"
+                      title="Aumentar quantidade (+)"
                     >
                       <Plus size={9} />
                     </button>
                     <button 
+                      type="button"
                       onClick={() => onRemoveFromCart(item.product.id)}
-                      className="p-1 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded ml-1 transition-colors"
-                      title="Remover este item"
+                      className="p-1 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded ml-1 transition-colors cursor-pointer"
+                      title="Remover este item (Del)"
                     >
                       <Trash2 size={11} />
                     </button>

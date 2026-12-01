@@ -1606,6 +1606,12 @@ const SuperAdminDashboard: React.FC<Props> = ({ onLogout, onLoginAs }) => {
                     <div key={planId} className="bg-slate-50 p-3 sm:p-4 rounded-xl sm:rounded-2xl border border-slate-100">
                       <h4 className="font-bold text-blue-600 uppercase text-[10px] sm:text-xs mb-2 sm:mb-3">Plano {planId === 'trial' ? 'Teste' : planId.charAt(0).toUpperCase() + planId.slice(1)}</h4>
                       <div className="grid grid-cols-2 md:grid-cols-4 gap-2 sm:gap-3">
+                        {planId === 'trial' && (
+                          <div className="space-y-1">
+                            <label className="text-[8px] sm:text-[9px] font-bold text-slate-400">Dias de Teste</label>
+                            <input type="number" value={plan.trialDays ?? 7} onChange={e => handlePlanChange(planId, 'trialDays', Number(e.target.value))} className="w-full bg-white border-slate-200 rounded-lg p-2 text-[10px] sm:text-xs text-slate-800 font-bold" />
+                          </div>
+                        )}
                         {planId !== 'trial' && (
                           <div className="space-y-1">
                             <label className="text-[8px] sm:text-[9px] font-bold text-slate-400">Preço (R$)</label>

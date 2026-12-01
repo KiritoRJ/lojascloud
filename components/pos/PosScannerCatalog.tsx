@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { ScanBarcode, Search, Package, Plus, Grid, LayoutGrid, Rows, Camera, Tag } from 'lucide-react';
 import { Product } from '../../types';
 import { formatCurrency, getProductEffectivePrice } from '../../utils';
@@ -23,6 +23,8 @@ interface PosScannerCatalogProps {
   theme?: 'dark' | 'light';
   terminalNumber?: number;
   terminalName?: string;
+  highlightedProductIndex?: number;
+  onSelectHighlightIndex?: (index: number) => void;
 }
 
 export const PosScannerCatalog: React.FC<PosScannerCatalogProps> = ({
@@ -44,10 +46,20 @@ export const PosScannerCatalog: React.FC<PosScannerCatalogProps> = ({
   cartLength,
   theme = 'dark',
   terminalNumber = 1,
-  terminalName = 'PDV 01'
+  terminalName = 'PDV 01',
+  highlightedProductIndex = 0,
+  onSelectHighlightIndex
 }) => {
   const isServing = (cartLength !== undefined ? cartLength > 0 : true) && !!lastAddedProduct;
   const isDark = theme === 'dark';
+  const productRefs = useRef<(HTMLButtonElement | null)[]>([]);
+
+  useEffect(() => {
+    const activeEl = productRefs.current[highlightedProductIndex];
+    if (activeEl) {
+      activeEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+  }, [highlightedProductIndex, sortedProducts.length, layoutMode]);
 
   return (
     <div className="flex flex-col gap-2.5 h-full min-h-0">
@@ -177,11 +189,27 @@ export const PosScannerCatalog: React.FC<PosScannerCatalogProps> = ({
               Aguardando Próximo Cliente · Bipe o Código de Barras ou Selecione o Produto
             </p>
 
-            <div className={`mt-3 flex items-center gap-2 text-[10px] font-mono ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-              <span className={`px-2 py-0.5 rounded font-bold border ${
-                isDark ? 'bg-slate-800 border-slate-700 text-emerald-400' : 'bg-slate-100 border-slate-200 text-emerald-700'
-              }`}>F2</span>
-              <span>para focar no leitor de código de barras</span>
+            <div className={`mt-3 flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-[10px] font-mono ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+              <span className="inline-flex items-center gap-1">
+                <kbd className={`px-1.5 py-0.5 rounded font-bold border ${isDark ? 'bg-slate-800 border-slate-700 text-emerald-400' : 'bg-slate-100 border-slate-200 text-emerald-700'}`}>F2</kbd>
+                <span>Buscar</span>
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <kbd className={`px-1.5 py-0.5 rounded font-bold border ${isDark ? 'bg-slate-800 border-slate-700 text-slate-200' : 'bg-slate-100 border-slate-200 text-slate-700'}`}>↑ ↓</kbd>
+                <span>Navegar</span>
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <kbd className={`px-1.5 py-0.5 rounded font-bold border ${isDark ? 'bg-slate-800 border-slate-700 text-slate-200' : 'bg-slate-100 border-slate-200 text-slate-700'}`}>Enter ↵</kbd>
+                <span>Adicionar</span>
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <kbd className={`px-1.5 py-0.5 rounded font-bold border ${isDark ? 'bg-slate-800 border-slate-700 text-emerald-400' : 'bg-slate-100 border-slate-200 text-emerald-700'}`}>F10</kbd>
+                <span>Receber</span>
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <kbd className={`px-1.5 py-0.5 rounded font-bold border ${isDark ? 'bg-slate-800 border-slate-700 text-blue-300' : 'bg-blue-50 border-blue-200 text-blue-700'}`}>F1</kbd>
+                <span>Todos Atalhos</span>
+              </span>
             </div>
           </div>
         )}
@@ -221,24 +249,35 @@ export const PosScannerCatalog: React.FC<PosScannerCatalogProps> = ({
 
         {/* Botão de Alternância de Visualização */}
         <button 
+          type="button"
           onClick={onToggleLayout}
-          className="p-2.5 bg-white text-slate-600 hover:text-slate-900 border border-slate-200 rounded-xl shadow-xs active:scale-95 transition-all flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider shrink-0"
-          title="Alternar Modo de Exibição"
+          className="p-2.5 bg-white text-slate-600 hover:text-slate-900 border border-slate-200 rounded-xl shadow-xs active:scale-95 transition-all flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider shrink-0 cursor-pointer"
+          title="Alternar Modo de Exibição (F8)"
         >
           {layoutMode === 'small' ? <Grid size={15} /> : layoutMode === 'medium' ? <LayoutGrid size={15} /> : <Rows size={15} />}
           <span className="hidden md:inline">Layout</span>
+          <kbd className="hidden sm:inline font-mono text-[8.5px] bg-slate-100 text-slate-600 px-1 py-0.2 rounded border border-slate-200">F8</kbd>
         </button>
       </div>
 
       {/* 3. TECLADO RÁPIDO DE CATEGORIAS (PLU / DEPARTAMENTOS DE SUPERMERCADO) */}
       <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 custom-scrollbar shrink-0">
+        <span
+          className={`px-2 py-1.5 rounded-xl font-mono text-[9px] font-black uppercase border shrink-0 select-none ${
+            isDark ? 'bg-slate-900 text-emerald-400 border-slate-700' : 'bg-slate-100 text-slate-600 border-slate-200'
+          }`}
+          title="Pressione F6 para alternar entre as categorias pelo teclado"
+        >
+          F6
+        </span>
         {categories.map((cat) => {
           const isActive = selectedCategory === cat;
           return (
             <button
+              type="button"
               key={cat}
               onClick={() => setSelectedCategory(cat)}
-              className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider whitespace-nowrap transition-all shrink-0 active:scale-95 ${
+              className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider whitespace-nowrap transition-all shrink-0 active:scale-95 cursor-pointer ${
                 isActive 
                   ? (isDark ? 'bg-slate-900 text-white shadow-xs' : 'bg-emerald-600 text-white shadow-xs') 
                   : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
@@ -266,17 +305,28 @@ export const PosScannerCatalog: React.FC<PosScannerCatalogProps> = ({
               ? 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-2' 
               : 'grid-cols-1 gap-1'
           }`}>
-            {sortedProducts.map((product) => {
+            {sortedProducts.map((product, index) => {
               const effPrice = getProductEffectivePrice(product);
               const isTopSeller = topSellers.includes(product.id);
               const isLowStock = product.quantity <= 2;
+              const isHighlighted = index === highlightedProductIndex;
 
               if (layoutMode === 'list') {
                 return (
                   <button
+                    type="button"
+                    ref={(el) => { productRefs.current[index] = el; }}
                     key={product.id}
-                    onClick={() => onAddToCart(product)}
-                    className="w-full bg-white hover:bg-slate-50 border border-slate-200 hover:border-emerald-500/50 p-1.5 rounded-lg flex items-center justify-between gap-2 text-left transition-all active:scale-98 shadow-2xs group"
+                    onMouseEnter={() => onSelectHighlightIndex?.(index)}
+                    onClick={() => {
+                      onSelectHighlightIndex?.(index);
+                      onAddToCart(product);
+                    }}
+                    className={`w-full border p-1.5 rounded-lg flex items-center justify-between gap-2 text-left transition-all active:scale-98 shadow-2xs group cursor-pointer ${
+                      isHighlighted
+                        ? 'bg-emerald-50 border-emerald-500 ring-2 ring-emerald-500/70'
+                        : 'bg-white hover:bg-slate-50 border-slate-200 hover:border-emerald-500/50'
+                    }`}
                   >
                     <div className="flex items-center gap-2 min-w-0 flex-1">
                       <div className="w-8 h-8 bg-slate-100 rounded-md flex items-center justify-center overflow-hidden shrink-0 border border-slate-200/60">
@@ -287,7 +337,7 @@ export const PosScannerCatalog: React.FC<PosScannerCatalogProps> = ({
                         )}
                       </div>
                       <div className="min-w-0 flex-1">
-                        <p className="text-[10px] font-bold text-slate-900 uppercase truncate group-hover:text-emerald-700 transition-colors">
+                        <p className={`text-[10px] font-bold uppercase truncate transition-colors ${isHighlighted ? 'text-emerald-800' : 'text-slate-900 group-hover:text-emerald-700'}`}>
                           {product.name}
                         </p>
                         <div className="flex items-center gap-1.5 text-[8px] text-slate-400">
@@ -298,6 +348,11 @@ export const PosScannerCatalog: React.FC<PosScannerCatalogProps> = ({
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
+                      {isHighlighted && (
+                        <kbd className="hidden sm:inline font-mono text-[8px] font-black bg-emerald-600 text-white px-1.5 py-0.5 rounded shadow-2xs">
+                          Enter ↵
+                        </kbd>
+                      )}
                       <span className={`text-[8px] font-mono px-1.5 py-0.2 rounded font-bold ${
                         isLowStock ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-700'
                       }`}>
@@ -306,7 +361,9 @@ export const PosScannerCatalog: React.FC<PosScannerCatalogProps> = ({
                       <span className="font-mono font-black text-xs text-emerald-600 tabular-nums">
                         {formatCurrency(effPrice)}
                       </span>
-                      <div className="w-6 h-6 rounded-md bg-emerald-50 text-emerald-600 group-hover:bg-emerald-600 group-hover:text-white flex items-center justify-center transition-colors">
+                      <div className={`w-6 h-6 rounded-md flex items-center justify-center transition-colors ${
+                        isHighlighted ? 'bg-emerald-600 text-white' : 'bg-emerald-50 text-emerald-600 group-hover:bg-emerald-600 group-hover:text-white'
+                      }`}>
                         <Plus size={12} />
                       </div>
                     </div>
@@ -316,14 +373,29 @@ export const PosScannerCatalog: React.FC<PosScannerCatalogProps> = ({
 
               return (
                 <button
+                  type="button"
+                  ref={(el) => { productRefs.current[index] = el; }}
                   key={product.id}
-                  onClick={() => onAddToCart(product)}
-                  className="bg-white hover:bg-slate-50 border border-slate-200 hover:border-emerald-500/60 rounded-xl p-1.5 text-left transition-all active:scale-95 shadow-2xs flex flex-col justify-between group relative overflow-hidden"
+                  onMouseEnter={() => onSelectHighlightIndex?.(index)}
+                  onClick={() => {
+                    onSelectHighlightIndex?.(index);
+                    onAddToCart(product);
+                  }}
+                  className={`border rounded-xl p-1.5 text-left transition-all active:scale-95 shadow-2xs flex flex-col justify-between group relative overflow-hidden cursor-pointer ${
+                    isHighlighted
+                      ? 'bg-emerald-50/70 border-emerald-500 ring-2 ring-emerald-500'
+                      : 'bg-white hover:bg-slate-50 border-slate-200 hover:border-emerald-500/60'
+                  }`}
                 >
                   {isTopSeller && (
                     <div className="absolute top-1 left-1 z-10 bg-amber-500 text-slate-950 font-black text-[6.5px] uppercase tracking-wider px-1 py-0.2 rounded shadow-2xs">
                       Top
                     </div>
+                  )}
+                  {isHighlighted && (
+                    <kbd className="absolute top-1 right-1 z-10 bg-emerald-600 text-white font-mono font-black text-[7px] px-1 py-0.2 rounded shadow-2xs">
+                      ↵ Enter
+                    </kbd>
                   )}
 
                   {/* Foto compacta do produto */}
@@ -342,7 +414,7 @@ export const PosScannerCatalog: React.FC<PosScannerCatalogProps> = ({
 
                   {/* Conteúdo textual compacto */}
                   <div className="w-full min-w-0 space-y-0.5">
-                    <p className="text-[9px] sm:text-[9.5px] font-black text-slate-800 uppercase truncate leading-tight group-hover:text-emerald-700 transition-colors" title={product.name}>
+                    <p className={`text-[9px] sm:text-[9.5px] font-black uppercase truncate leading-tight transition-colors ${isHighlighted ? 'text-emerald-800' : 'text-slate-800 group-hover:text-emerald-700'}`} title={product.name}>
                       {product.name}
                     </p>
                     <div className="flex items-center justify-between gap-1 pt-0.5">

@@ -309,6 +309,24 @@ const App: React.FC = () => {
     }
   }, [session?.isLoggedIn, visibleNavIds, activeTab]);
 
+  // Atalhos globais do sistema para trocar de aba apenas com o teclado (Alt + 1..9)
+  useEffect(() => {
+    const handleGlobalNavKeys = (e: KeyboardEvent) => {
+      if (!session?.isLoggedIn || session.type === 'super' || session.type === 'reseller') return;
+      if (session.subscriptionStatus === 'expired' || isSubscriptionModalOpen || isLogoutModalOpen) return;
+
+      if (e.altKey && !e.ctrlKey && !e.metaKey && /^[1-9]$/.test(e.key)) {
+        const index = Number(e.key) - 1;
+        if (visibleNavItems[index]) {
+          e.preventDefault();
+          setActiveTab(visibleNavItems[index].id as Tab);
+        }
+      }
+    };
+    window.addEventListener('keydown', handleGlobalNavKeys);
+    return () => window.removeEventListener('keydown', handleGlobalNavKeys);
+  }, [session?.isLoggedIn, session?.type, session?.subscriptionStatus, isSubscriptionModalOpen, isLogoutModalOpen, visibleNavItems]);
+
   const pathname = window.location.pathname;
   const searchParams = new URLSearchParams(window.location.search);
   const hash = window.location.hash || '';
@@ -2083,6 +2101,7 @@ const App: React.FC = () => {
                 key={`nav-desktop-${item.id}-${idx}`} 
                 onClick={() => setActiveTab(item.id as Tab)} 
                 style={isActive && currentSegment !== 'assistencia_tecnica' ? { backgroundColor: segmentConfig.themePrimary } : undefined}
+                title={idx < 9 ? `${item.label} (Alt+${idx + 1})` : item.label}
                 className={`w-full flex items-center gap-4 px-6 py-4 rounded-2xl font-black text-[10px] uppercase tracking-widest transition-all ${
                   isActive 
                     ? currentSegment === 'assistencia_tecnica' ? 'bg-blue-600 text-white shadow-xl' : 'text-white shadow-xl'
@@ -2091,6 +2110,15 @@ const App: React.FC = () => {
               >
                 <item.icon size={20} className="shrink-0" />
                 <span className="animate-in fade-in whitespace-nowrap">{item.label}</span>
+                {idx < 9 && (
+                  <kbd className={`ml-auto font-mono text-[8.5px] px-1.5 py-0.5 rounded border ${
+                    isActive
+                      ? 'bg-white/15 text-white border-white/25'
+                      : 'bg-white/5 text-slate-500 border-white/10'
+                  }`}>
+                    Alt+{idx + 1}
+                  </kbd>
+                )}
               </button>
             );
           })}
@@ -2271,10 +2299,45 @@ const App: React.FC = () => {
           </div>
         )}
 
-        {/* Desktop Top Header (Barra Superior de Status) */}
+        {/* Desktop & Tablet Top Header (Barra Superior de Status) */}
         {!isFullscreen && (
-          <div className="hidden md:flex items-center justify-between px-6 py-3 bg-white border-b border-slate-100 shrink-0 z-10">
-            <div />
+          <div className="hidden md:flex items-center justify-between px-6 py-2.5 bg-white border-b border-slate-100 shrink-0 z-10 gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <button
+                type="button"
+                onClick={() => setIsSidebarCollapsed(prev => !prev)}
+                style={{ backgroundColor: currentSegment === 'farmacia' ? '#0d9488' : undefined }}
+                className="w-10 h-10 bg-blue-600 rounded-xl flex items-center justify-center text-white font-bold text-xs shadow-md shadow-blue-500/20 active:scale-95 transition-all overflow-hidden border-2 border-white ring-2 ring-blue-500/30 cursor-pointer shrink-0"
+                title={isSidebarCollapsed ? 'Clique para abrir o menu lateral' : 'Clique para recolher o menu lateral'}
+              >
+                {settings.logoUrl ? (
+                  <img src={settings.logoUrl} className="w-full h-full object-cover rounded-lg" alt={settings.storeName} />
+                ) : currentSegment === 'farmacia' ? (
+                  <img 
+                    src="https://images.unsplash.com/photo-1587854692152-cbe660dbde88?auto=format&fit=crop&w=160&q=80" 
+                    alt="Farmácia" 
+                    className="w-full h-full object-cover rounded-lg" 
+                  />
+                ) : (
+                  <Smartphone size={18} />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsSidebarCollapsed(prev => !prev)}
+                className="cursor-pointer flex flex-col justify-center select-none min-w-0 text-left"
+              >
+                <span className="font-black text-xs uppercase tracking-tight text-slate-900 truncate max-w-[200px] leading-tight">
+                  {settings.storeName}
+                </span>
+                <span 
+                  style={{ color: currentSegment === 'farmacia' ? '#0d9488' : undefined }}
+                  className="text-[9px] font-bold text-blue-600 tracking-wider flex items-center gap-0.5 leading-tight mt-0.5"
+                >
+                  {isSidebarCollapsed ? 'Abrir Menu ▾' : 'Ocultar Menu ▴'}
+                </span>
+              </button>
+            </div>
 
             <div className="flex items-center gap-2.5">
               {/* Botão de instalar app ocultado conforme solicitação do usuário */}

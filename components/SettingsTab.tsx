@@ -2214,10 +2214,10 @@ const SettingsTab: React.FC<Props> = ({
                  <input 
                    readOnly={!isAdmin} 
                    type="text" 
-                   value={settings.storeTradeName ?? settings.storeName ?? ''} 
+                   value={settings.storeTradeName ?? settings.storeName ?? 'Minha Loja'} 
                    onChange={(e) => updateMultipleSettings({ storeTradeName: e.target.value, storeName: e.target.value })} 
                    className={`w-full bg-slate-50 border border-slate-200 px-3.5 py-2.5 rounded-xl font-black text-sm text-slate-800 outline-none focus:border-blue-500 focus:bg-white transition-all ${isAdmin ? 'placeholder:text-slate-300' : ''}`} 
-                   placeholder="Ex: TechAssist Informática & Celulares" 
+                   placeholder="Minha Loja" 
                  />
                  <p className="text-[9px] text-slate-400">Nome exibido no topo do sistema, cabeçalhos de comprovantes e catálogo.</p>
               </div>

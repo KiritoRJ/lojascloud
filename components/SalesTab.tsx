@@ -1,7 +1,7 @@
 
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { ShoppingBag, Search, X, History, ShoppingCart, Package, ArrowLeft, CheckCircle2, Eye, Loader2, Plus, Minus, Trash2, ChevronUp, ChevronDown, Receipt, Share2, Download, ScanBarcode, Lock, KeyRound, Printer, LayoutGrid, Grid, List, Rows, CreditCard, Camera, Image as ImageIcon, AlertTriangle, Sparkles, TrendingUp, ShieldAlert, ShieldCheck, MessageCircle, FileText, Send, QrCode, User as UserIcon, Banknote, Zap, RotateCcw, Tag } from 'lucide-react';
+import { ShoppingBag, Search, X, History, ShoppingCart, Package, ArrowLeft, CheckCircle2, Eye, Loader2, Plus, Minus, Trash2, ChevronUp, ChevronDown, Receipt, Share2, Download, ScanBarcode, Lock, KeyRound, Printer, LayoutGrid, Grid, List, Rows, CreditCard, Camera, Image as ImageIcon, AlertTriangle, Sparkles, TrendingUp, ShieldAlert, ShieldCheck, MessageCircle, FileText, Send, QrCode, User as UserIcon, Banknote, Zap, RotateCcw, Tag, Keyboard } from 'lucide-react';
 import html2pdf from 'html2pdf.js';
 import html2canvas from 'html2canvas';
 import { Product, Sale, AppSettings, User, NfceNfeItem, NfceNfeProductItem } from '../types';
@@ -118,6 +118,9 @@ const SalesTab: React.FC<Props> = ({
   const [currentTime, setCurrentTime] = useState<Date>(new Date());
   const [selectedCategory, setSelectedCategory] = useState<string>('Todos');
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [highlightedProductIndex, setHighlightedProductIndex] = useState(0);
+  const [selectedCartIndex, setSelectedCartIndex] = useState(0);
+  const [showShortcutsHelp, setShowShortcutsHelp] = useState(false);
 
   // Sincroniza estado com a API de Tela Cheia do Navegador
   useEffect(() => {
@@ -596,8 +599,11 @@ const SalesTab: React.FC<Props> = ({
       return;
     }
     if (existingItem) {
+      const idx = cart.findIndex(item => item.product.id === product.id);
+      if (idx >= 0) setSelectedCartIndex(idx);
       setCart(cart.map(item => item.product.id === product.id ? { ...item, quantity: item.quantity + 1 } : item));
     } else {
+      setSelectedCartIndex(cart.length);
       setCart([...cart, { product, quantity: 1 }]);
     }
   };
@@ -974,12 +980,58 @@ const SalesTab: React.FC<Props> = ({
     return vals.sort((a, b) => a - b).slice(0, 5);
   }, [finalTotal]);
 
+  useEffect(() => {
+    setHighlightedProductIndex(0);
+  }, [productSearch, selectedCategory]);
+
+  useEffect(() => {
+    if (highlightedProductIndex >= sortedProducts.length && sortedProducts.length > 0) {
+      setHighlightedProductIndex(sortedProducts.length - 1);
+    }
+  }, [sortedProducts.length, highlightedProductIndex]);
+
+  useEffect(() => {
+    if (cart.length === 0) {
+      setSelectedCartIndex(0);
+    } else if (selectedCartIndex >= cart.length) {
+      setSelectedCartIndex(cart.length - 1);
+    }
+  }, [cart.length, selectedCartIndex]);
+
+  const toggleLayout = () => {
+    const modes: ('small' | 'medium' | 'list')[] = ['small', 'medium', 'list'];
+    const nextIndex = (modes.indexOf(layoutMode) + 1) % modes.length;
+    const newMode = modes[nextIndex];
+    setLayoutMode(newMode);
+    onUpdateSettings({ ...settings, salesLayout: newMode });
+  };
+
   const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (sortedProducts.length > 0) {
+        setHighlightedProductIndex(prev => (prev + 1) % sortedProducts.length);
+      }
+      return;
+    }
+
+    if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (sortedProducts.length > 0) {
+        setHighlightedProductIndex(prev => (prev - 1 + sortedProducts.length) % sortedProducts.length);
+      }
+      return;
+    }
+
     if (e.key === 'Enter') {
       e.preventDefault();
       const query = productSearch.trim();
       if (!query) {
-        if (cart.length > 0 && !showCheckoutModal) {
+        const selectedProd = sortedProducts[highlightedProductIndex];
+        if (selectedProd && selectedProd.quantity > 0) {
+          playBeepSound();
+          addToCart(selectedProd);
+        } else if (cart.length > 0 && !showCheckoutModal) {
           setPaymentEntries([{ method: 'Dinheiro', amount: finalTotal }]);
           setShowCheckoutModal(true);
         }
@@ -1012,27 +1064,63 @@ const SalesTab: React.FC<Props> = ({
         return;
       }
 
-      // 3. Se a busca filtrou exatamente 1 produto
-      if (sortedProducts.length === 1) {
-        const single = sortedProducts[0];
-        if (single.quantity > 0) {
+      // 3. Adiciona o produto destacado na busca (ou o único/primeiro item filtrado)
+      if (sortedProducts.length > 0) {
+        const target = sortedProducts[highlightedProductIndex] || sortedProducts[0];
+        if (target && target.quantity > 0) {
           playBeepSound();
-          addToCart(single);
+          addToCart(target);
           setProductSearch('');
         }
       }
     }
   };
 
-  // Atalhos de Teclado Globais de Frente de Caixa (F2, F4, F7, F10, Esc)
+  // Atalhos de Teclado Globais de Frente de Caixa (100% operável por teclado)
   useEffect(() => {
     const handleGlobalKeys = (e: KeyboardEvent) => {
-      if (isAuthModalOpen) return;
+      if (isAuthModalOpen || showCheckoutModal || isTerminalsModalOpen || showFiscalDanfeModal) return;
 
-      if (e.key === 'F2') {
+      if (showPrintConfirmModal) {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          handleConfirmPrint();
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          setShowPrintConfirmModal(false);
+          setEmittedFiscalNote(null);
+        }
+        return;
+      }
+
+      if (showShortcutsHelp) {
+        if (e.key === 'Escape' || e.key === 'F1') {
+          e.preventDefault();
+          setShowShortcutsHelp(false);
+        }
+        return;
+      }
+
+      const activeTag = (document.activeElement?.tagName || '').toUpperCase();
+      const isTypingInInput = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT';
+
+      if (e.key === 'F1') {
+        e.preventDefault();
+        setShowShortcutsHelp(prev => !prev);
+      } else if (e.key === 'F2') {
         e.preventDefault();
         searchInputRef.current?.focus();
         searchInputRef.current?.select();
+      } else if (e.key === 'F3') {
+        e.preventDefault();
+        if (cart.length > 0) {
+          if (document.activeElement instanceof HTMLElement && isTypingInInput) {
+            document.activeElement.blur();
+          }
+          const nextIdx = (selectedCartIndex + 1) % cart.length;
+          setSelectedCartIndex(nextIdx);
+          setLastAddedProduct(cart[nextIdx].product);
+        }
       } else if (e.key === 'F4') {
         e.preventDefault();
         if (cart.length > 0) {
@@ -1041,9 +1129,22 @@ const SalesTab: React.FC<Props> = ({
             setLastAddedProduct(null);
           }
         }
+      } else if (e.key === 'F6') {
+        e.preventDefault();
+        if (categories.length > 0) {
+          const curIdx = categories.indexOf(selectedCategory);
+          const nextCat = categories[(curIdx + 1) % categories.length];
+          setSelectedCategory(nextCat);
+        }
       } else if (e.key === 'F7') {
         e.preventDefault();
         setShowHistory(prev => !prev);
+      } else if (e.key === 'F8') {
+        e.preventDefault();
+        toggleLayout();
+      } else if (e.key === 'F9') {
+        e.preventDefault();
+        togglePosTheme();
       } else if (e.key === 'F10') {
         e.preventDefault();
         if (cart.length > 0 && !showCheckoutModal) {
@@ -1053,17 +1154,83 @@ const SalesTab: React.FC<Props> = ({
       } else if (e.key === 'F11') {
         e.preventDefault();
         toggleFullscreen();
-      } else if (e.key === 'Escape') {
-        if (showCheckoutModal) setShowCheckoutModal(false);
-        if (showHistory) setShowHistory(false);
-        if (isScannerOpen) stopScanner();
-        if (isFullscreen) toggleFullscreen();
+      } else if (e.ctrlKey && e.key === 'ArrowDown' && cart.length > 0) {
+        e.preventDefault();
+        const nextIdx = (selectedCartIndex + 1) % cart.length;
+        setSelectedCartIndex(nextIdx);
+        setLastAddedProduct(cart[nextIdx].product);
+      } else if (e.ctrlKey && e.key === 'ArrowUp' && cart.length > 0) {
+        e.preventDefault();
+        const prevIdx = (selectedCartIndex - 1 + cart.length) % cart.length;
+        setSelectedCartIndex(prevIdx);
+        setLastAddedProduct(cart[prevIdx].product);
+      } else if (!isTypingInInput && !showHistory) {
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          if (sortedProducts.length > 0) {
+            setHighlightedProductIndex(prev => (prev + 1) % sortedProducts.length);
+          }
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          if (sortedProducts.length > 0) {
+            setHighlightedProductIndex(prev => (prev - 1 + sortedProducts.length) % sortedProducts.length);
+          }
+        } else if (e.key === 'Enter') {
+          if (sortedProducts.length > 0) {
+            e.preventDefault();
+            const target = sortedProducts[highlightedProductIndex] || sortedProducts[0];
+            if (target && target.quantity > 0) {
+              playBeepSound();
+              addToCart(target);
+            }
+          }
+        } else if ((e.key === '+' || e.key === '=') && cart[selectedCartIndex]) {
+          e.preventDefault();
+          updateCartQuantity(cart[selectedCartIndex].product.id, 1);
+        } else if (e.key === '-' && cart[selectedCartIndex]) {
+          e.preventDefault();
+          updateCartQuantity(cart[selectedCartIndex].product.id, -1);
+        } else if (e.key === 'Delete' && cart[selectedCartIndex]) {
+          e.preventDefault();
+          removeFromCart(cart[selectedCartIndex].product.id);
+        }
+      }
+
+      if (e.key === 'Escape') {
+        if (isScannerOpen) {
+          stopScanner();
+        } else if (showHistory) {
+          setShowHistory(false);
+        } else if (productSearch) {
+          setProductSearch('');
+        } else if (isFullscreen) {
+          toggleFullscreen();
+        }
       }
     };
 
     window.addEventListener('keydown', handleGlobalKeys);
     return () => window.removeEventListener('keydown', handleGlobalKeys);
-  }, [cart, finalTotal, showCheckoutModal, showHistory, isScannerOpen, isAuthModalOpen]);
+  }, [
+    cart,
+    finalTotal,
+    showCheckoutModal,
+    showHistory,
+    isScannerOpen,
+    isAuthModalOpen,
+    isTerminalsModalOpen,
+    showFiscalDanfeModal,
+    showPrintConfirmModal,
+    showShortcutsHelp,
+    isFullscreen,
+    productSearch,
+    sortedProducts,
+    highlightedProductIndex,
+    selectedCartIndex,
+    categories,
+    selectedCategory,
+    layoutMode
+  ]);
 
   const sortedSales = useMemo(() => {
     let filtered = [...sales];
@@ -1076,14 +1243,6 @@ const SalesTab: React.FC<Props> = ({
     }
     return filtered.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
   }, [sales, historySearch]);
-
-  const toggleLayout = () => {
-    const modes: ('small' | 'medium' | 'list')[] = ['small', 'medium', 'list'];
-    const nextIndex = (modes.indexOf(layoutMode) + 1) % modes.length;
-    const newMode = modes[nextIndex];
-    setLayoutMode(newMode);
-    onUpdateSettings({ ...settings, salesLayout: newMode });
-  };
 
   return (
     <div className={`w-full min-h-0 ${
@@ -1188,6 +1347,7 @@ const SalesTab: React.FC<Props> = ({
               totalActiveTerminals={totalActiveTerminals}
               onOpenTerminalsModal={() => setIsTerminalsModalOpen(true)}
               onSwitchUserRequest={handleRequestSwitchUser}
+              onOpenShortcutsHelp={() => setShowShortcutsHelp(true)}
             />
 
             {/* Banner Clean de Dispensação Médica para Farmácias */}
@@ -1247,6 +1407,8 @@ const SalesTab: React.FC<Props> = ({
                   theme={posTheme}
                   terminalNumber={terminalNumber}
                   terminalName={terminalName}
+                  selectedCartIndex={selectedCartIndex}
+                  onSelectCartIndex={(idx) => setSelectedCartIndex(idx)}
                 />
               </div>
 
@@ -1275,7 +1437,140 @@ const SalesTab: React.FC<Props> = ({
                   theme={posTheme}
                   terminalNumber={terminalNumber}
                   terminalName={terminalName}
+                  highlightedProductIndex={highlightedProductIndex}
+                  onSelectHighlightIndex={(idx) => setHighlightedProductIndex(idx)}
                 />
+              </div>
+            </div>
+
+            {/* BARRA FIXA E VISÍVEL DE ATALHOS DO TECLADO (OPERAÇÃO 100% SEM MOUSE) */}
+            <div className={`px-3 py-1.5 rounded-xl border flex items-center justify-between gap-2 shrink-0 text-[9.5px] font-mono transition-colors ${
+              posTheme === 'dark'
+                ? 'bg-slate-900 border-slate-800 text-slate-300'
+                : 'bg-white border-slate-200 text-slate-700 shadow-2xs'
+            }`}>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => setShowShortcutsHelp(true)}
+                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-bold border cursor-pointer transition-colors ${
+                    posTheme === 'dark'
+                      ? 'bg-blue-500/20 text-blue-300 border-blue-500/30 hover:bg-blue-500/30'
+                      : 'bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100'
+                  }`}
+                >
+                  <Keyboard size={11} />
+                  <span>F1</span>
+                  <span className="font-sans font-semibold">Ajuda</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    searchInputRef.current?.focus();
+                    searchInputRef.current?.select();
+                  }}
+                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border cursor-pointer transition-colors ${
+                    posTheme === 'dark' ? 'bg-slate-800 border-slate-700 hover:bg-slate-700' : 'bg-slate-100 border-slate-200 hover:bg-slate-200'
+                  }`}
+                >
+                  <strong className={posTheme === 'dark' ? 'text-emerald-400' : 'text-emerald-700'}>F2</strong>
+                  <span className="font-sans">Buscar</span>
+                </button>
+                <span className="inline-flex items-center gap-1 px-1 py-0.5">
+                  <kbd className={`px-1 rounded border ${posTheme === 'dark' ? 'bg-slate-800 border-slate-700' : 'bg-slate-100 border-slate-200'}`}>↑↓</kbd>
+                  <span className="font-sans">Produto</span>
+                  <kbd className={`px-1 rounded border ${posTheme === 'dark' ? 'bg-slate-800 border-slate-700' : 'bg-slate-100 border-slate-200'}`}>Enter</kbd>
+                  <span className="font-sans">Add</span>
+                </span>
+                <span className="inline-flex items-center gap-1 px-1 py-0.5">
+                  <kbd className={`px-1 rounded border ${posTheme === 'dark' ? 'bg-slate-800 border-slate-700 text-blue-300' : 'bg-blue-50 border-blue-200 text-blue-700'}`}>F3</kbd>
+                  <span className="font-sans">Item</span>
+                  <kbd className={`px-1 rounded border ${posTheme === 'dark' ? 'bg-slate-800 border-slate-700' : 'bg-slate-100 border-slate-200'}`}>+ / - / Del</kbd>
+                  <span className="font-sans">Qtd/Rem</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (categories.length > 0) {
+                      const curIdx = categories.indexOf(selectedCategory);
+                      setSelectedCategory(categories[(curIdx + 1) % categories.length]);
+                    }
+                  }}
+                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border cursor-pointer transition-colors ${
+                    posTheme === 'dark' ? 'bg-slate-800 border-slate-700 hover:bg-slate-700' : 'bg-slate-100 border-slate-200 hover:bg-slate-200'
+                  }`}
+                >
+                  <strong>F6</strong>
+                  <span className="font-sans">Categoria</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowHistory(true)}
+                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border cursor-pointer transition-colors ${
+                    posTheme === 'dark' ? 'bg-slate-800 border-slate-700 hover:bg-slate-700' : 'bg-slate-100 border-slate-200 hover:bg-slate-200'
+                  }`}
+                >
+                  <strong>F7</strong>
+                  <span className="font-sans">Histórico</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={toggleLayout}
+                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border cursor-pointer transition-colors ${
+                    posTheme === 'dark' ? 'bg-slate-800 border-slate-700 hover:bg-slate-700' : 'bg-slate-100 border-slate-200 hover:bg-slate-200'
+                  }`}
+                >
+                  <strong>F8</strong>
+                  <span className="font-sans">Layout</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={togglePosTheme}
+                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border cursor-pointer transition-colors ${
+                    posTheme === 'dark' ? 'bg-slate-800 border-slate-700 hover:bg-slate-700' : 'bg-slate-100 border-slate-200 hover:bg-slate-200'
+                  }`}
+                >
+                  <strong>F9</strong>
+                  <span className="font-sans">Tema</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (cart.length > 0 && window.confirm('Deseja realmente cancelar este cupom e limpar todos os itens?')) {
+                      setCart([]);
+                      setLastAddedProduct(null);
+                    }
+                  }}
+                  disabled={cart.length === 0}
+                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border cursor-pointer disabled:opacity-40 transition-colors ${
+                    posTheme === 'dark' ? 'bg-slate-800 border-slate-700 hover:bg-slate-700' : 'bg-slate-100 border-slate-200 hover:bg-slate-200'
+                  }`}
+                >
+                  <strong className="text-red-400">F4</strong>
+                  <span className="font-sans">Limpar</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (cart.length > 0) {
+                      setPaymentEntries([{ method: 'Dinheiro', amount: finalTotal }]);
+                      setShowCheckoutModal(true);
+                    }
+                  }}
+                  disabled={cart.length === 0}
+                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border font-bold cursor-pointer disabled:opacity-40 transition-colors ${
+                    posTheme === 'dark'
+                      ? 'bg-emerald-950 text-emerald-300 border-emerald-700 hover:bg-emerald-900'
+                      : 'bg-emerald-100 text-emerald-800 border-emerald-300 hover:bg-emerald-200'
+                  }`}
+                >
+                  <span>F10</span>
+                  <span className="font-sans">Receber</span>
+                </button>
+              </div>
+              <div className="hidden xl:flex items-center gap-1.5 shrink-0 opacity-80">
+                <kbd className={`px-1.5 py-0.5 rounded border ${posTheme === 'dark' ? 'bg-slate-800 border-slate-700' : 'bg-slate-100 border-slate-200'}`}>Alt+1..9</kbd>
+                <span className="font-sans">Abas do Sistema</span>
               </div>
             </div>
           </div>
@@ -1953,10 +2248,11 @@ const SalesTab: React.FC<Props> = ({
             <div className="w-full space-y-2">
               <button
                 onClick={handleConfirmPrint}
-                className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-black uppercase text-xs tracking-wider shadow-lg shadow-emerald-600/20 active:scale-95 transition-all flex items-center justify-center gap-2"
+                className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-black uppercase text-xs tracking-wider shadow-lg shadow-emerald-600/20 active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Printer size={16} />
-                IMPRIMIR COMPROVANTE / DANFE
+                <span>IMPRIMIR COMPROVANTE / DANFE</span>
+                <kbd className="font-mono text-[9px] bg-emerald-700 text-white px-1.5 py-0.5 rounded border border-emerald-400">Enter</kbd>
               </button>
 
               {emittedFiscalNote && (
@@ -1997,9 +2293,10 @@ const SalesTab: React.FC<Props> = ({
                   setShowPrintConfirmModal(false);
                   setEmittedFiscalNote(null);
                 }}
-                className="w-full py-2.5 text-slate-400 hover:text-slate-600 font-black uppercase text-[9px] tracking-widest transition-colors"
+                className="w-full py-2.5 text-slate-400 hover:text-slate-600 font-black uppercase text-[9px] tracking-widest transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                CONCLUIR E FECHAR
+                <span>CONCLUIR E FECHAR</span>
+                <kbd className="font-mono text-[8.5px] bg-slate-100 text-slate-500 px-1.5 py-0.2 rounded border border-slate-200">Esc</kbd>
               </button>
             </div>
           </div>
@@ -2028,6 +2325,110 @@ const SalesTab: React.FC<Props> = ({
         onRefresh={refreshTerminals}
         theme={posTheme}
       />
+
+      {/* MODAL GUIA DE ATALHOS DE TECLADO (F1) */}
+      {showShortcutsHelp && (
+        <div className="fixed inset-0 bg-slate-950/80 z-[10005] flex items-center justify-center p-4 backdrop-blur-md animate-in fade-in">
+          <div className="bg-white w-full max-w-2xl rounded-3xl p-6 shadow-2xl border border-slate-200 space-y-5 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-200">
+                  <Keyboard size={20} />
+                </div>
+                <div>
+                  <h3 className="text-base font-black text-slate-900 uppercase tracking-tight">
+                    Atalhos de Teclado do Sistema & PDV
+                  </h3>
+                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                    Opere 100% pelo teclado sem precisar do mouse
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowShortcutsHelp(false)}
+                className="p-2 text-slate-400 hover:text-slate-700 rounded-full hover:bg-slate-100 transition-colors cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+              <div className="space-y-2 bg-slate-50 p-4 rounded-2xl border border-slate-200/80">
+                <h4 className="text-[10px] font-black uppercase tracking-wider text-emerald-700 mb-2">
+                  Frente de Caixa & Catálogo
+                </h4>
+                {[
+                  ['F2', 'Focar barra de busca / código de barras'],
+                  ['↑ / ↓', 'Navegar pelos produtos do catálogo'],
+                  ['Enter', 'Adicionar produto selecionado (ou fechar se busca vazia)'],
+                  ['F6', 'Alternar categoria de produtos'],
+                  ['F8', 'Alternar visualização (Grade / Média / Lista)'],
+                  ['F9', 'Alternar tema Escuro / Claro do PDV'],
+                  ['F7', 'Abrir / fechar Histórico de Vendas'],
+                  ['F11', 'Entrar / sair da Tela Cheia'],
+                ].map(([key, desc]) => (
+                  <div key={key} className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="text-slate-600 font-medium">{desc}</span>
+                    <kbd className="font-mono font-black text-[10px] px-2 py-0.5 rounded bg-white border border-slate-300 text-slate-800 shrink-0 shadow-2xs">
+                      {key}
+                    </kbd>
+                  </div>
+                ))}
+              </div>
+
+              <div className="space-y-2 bg-slate-50 p-4 rounded-2xl border border-slate-200/80">
+                <h4 className="text-[10px] font-black uppercase tracking-wider text-blue-700 mb-2">
+                  Cupom, Pagamento & Sistema
+                </h4>
+                {[
+                  ['F3', 'Selecionar / alternar item no cupom'],
+                  ['Ctrl + ↑ / ↓', 'Mover seleção no cupom mesmo digitando'],
+                  ['+ / -', 'Aumentar / diminuir quantidade do item'],
+                  ['Delete', 'Remover item selecionado do cupom'],
+                  ['F4', 'Cancelar cupom e limpar todos os itens'],
+                  ['F10', 'Abrir tela de Finalizar Pagamento'],
+                  ['Alt + 1..9', 'Trocar entre as abas do sistema (OS, Clientes, etc.)'],
+                  ['Esc', 'Fechar modal, sair da busca ou Tela Cheia'],
+                ].map(([key, desc]) => (
+                  <div key={key} className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="text-slate-600 font-medium">{desc}</span>
+                    <kbd className="font-mono font-black text-[10px] px-2 py-0.5 rounded bg-white border border-slate-300 text-slate-800 shrink-0 shadow-2xs">
+                      {key}
+                    </kbd>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="bg-emerald-50/70 border border-emerald-200 rounded-2xl p-3.5 text-[10.5px] text-emerald-900">
+              <p className="font-black uppercase tracking-wider text-emerald-800 mb-1.5">
+                Na tela de Pagamento (F10):
+              </p>
+              <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono">
+                <span><strong>F1</strong> Dinheiro</span>
+                <span><strong>F2</strong> Cartão</span>
+                <span><strong>F3</strong> PIX</span>
+                <span><strong>1..5</strong> Notas rápidas</span>
+                <span><strong>F4</strong> Valor</span>
+                <span><strong>F5</strong> Desconto</span>
+                <span><strong>F6</strong> Acréscimo</span>
+                <span><strong>F8</strong> Dividir</span>
+                <span><strong>Enter / F10</strong> Confirmar Venda</span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowShortcutsHelp(false)}
+              className="w-full py-3 bg-slate-900 hover:bg-slate-800 text-white rounded-xl font-black uppercase text-xs tracking-wider transition-all flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <span>Fechar Guia</span>
+              <kbd className="font-mono text-[9px] bg-slate-800 text-slate-300 px-1.5 py-0.5 rounded border border-slate-700">Esc / F1</kbd>
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

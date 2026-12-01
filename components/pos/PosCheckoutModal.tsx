@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { CreditCard, Banknote, QrCode, Minus, Plus, X, User as UserIcon, AlertTriangle, FileText, CheckCircle2, Loader2 } from 'lucide-react';
 import { formatCurrency } from '../../utils';
 
@@ -77,9 +77,68 @@ export const PosCheckoutModal: React.FC<PosCheckoutModalProps> = ({
   const change = paymentEntries.length < 2 ? Math.min(Math.max(0, totalPaid - finalTotal), totalCash) : 0;
   const isPaidInFull = totalPaid >= finalTotal - 0.01;
 
+  const amountInputRef = useRef<HTMLInputElement | null>(null);
+  const discountInputRef = useRef<HTMLInputElement | null>(null);
+  const surchargeInputRef = useRef<HTMLInputElement | null>(null);
+
   const selectSingleMethod = (method: 'Dinheiro' | 'Cartão' | 'PIX') => {
     setPaymentEntries([{ method, amount: finalTotal, installments: method === 'Cartão' ? 1 : undefined }]);
   };
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const activeTag = (document.activeElement?.tagName || '').toUpperCase();
+      const isInField = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT';
+
+      if (e.key === 'F1') {
+        e.preventDefault();
+        selectSingleMethod('Dinheiro');
+      } else if (e.key === 'F2') {
+        e.preventDefault();
+        selectSingleMethod('Cartão');
+      } else if (e.key === 'F3') {
+        e.preventDefault();
+        selectSingleMethod('PIX');
+      } else if (e.key === 'F4') {
+        e.preventDefault();
+        amountInputRef.current?.focus();
+        amountInputRef.current?.select();
+      } else if (e.key === 'F5') {
+        e.preventDefault();
+        discountInputRef.current?.focus();
+        discountInputRef.current?.select();
+      } else if (e.key === 'F6') {
+        e.preventDefault();
+        surchargeInputRef.current?.focus();
+        surchargeInputRef.current?.select();
+      } else if (e.key === 'F8') {
+        e.preventDefault();
+        if (paymentEntries.length < 2) addPaymentEntry();
+      } else if (e.key === 'F10') {
+        e.preventDefault();
+        if (isPaidInFull && !isSubmittingSale) onFinalizeSale();
+      } else if (e.key === 'Enter') {
+        if (e.ctrlKey || e.metaKey || activeTag !== 'SELECT') {
+          if (isPaidInFull && !isSubmittingSale) {
+            e.preventDefault();
+            onFinalizeSale();
+          }
+        }
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        if (!isSubmittingSale) onClose();
+      } else if (!isInField && ['1', '2', '3', '4', '5'].includes(e.key)) {
+        const idx = Number(e.key) - 1;
+        if (paymentEntries[0]?.method === 'Dinheiro' && quickCashValues[idx] !== undefined) {
+          e.preventDefault();
+          updatePaymentEntry(0, 'amount', quickCashValues[idx]);
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [finalTotal, paymentEntries, quickCashValues, isPaidInFull, isSubmittingSale]);
 
   return (
     <div className="fixed inset-0 bg-slate-950/80 z-[10000] flex items-center justify-center p-3 sm:p-4 backdrop-blur-md animate-in fade-in">
@@ -117,36 +176,51 @@ export const PosCheckoutModal: React.FC<PosCheckoutModalProps> = ({
           <button
             type="button"
             onClick={() => selectSingleMethod('Dinheiro')}
-            className={`py-2.5 px-2 rounded-xl border text-xs font-black uppercase flex flex-col items-center gap-1 transition-all active:scale-95 ${
+            className={`py-2.5 px-2 rounded-xl border text-xs font-black uppercase flex flex-col items-center gap-1 transition-all active:scale-95 relative cursor-pointer ${
               paymentEntries[0]?.method === 'Dinheiro' && paymentEntries.length === 1
                 ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
                 : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
             }`}
           >
+            <kbd className={`absolute top-1.5 right-1.5 font-mono text-[8px] px-1 py-0.2 rounded border ${
+              paymentEntries[0]?.method === 'Dinheiro' && paymentEntries.length === 1
+                ? 'bg-emerald-700 text-white border-emerald-400'
+                : 'bg-white text-slate-500 border-slate-200'
+            }`}>F1</kbd>
             <Banknote size={16} />
             <span>Dinheiro</span>
           </button>
           <button
             type="button"
             onClick={() => selectSingleMethod('Cartão')}
-            className={`py-2.5 px-2 rounded-xl border text-xs font-black uppercase flex flex-col items-center gap-1 transition-all active:scale-95 ${
+            className={`py-2.5 px-2 rounded-xl border text-xs font-black uppercase flex flex-col items-center gap-1 transition-all active:scale-95 relative cursor-pointer ${
               paymentEntries[0]?.method === 'Cartão' && paymentEntries.length === 1
                 ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
                 : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
             }`}
           >
+            <kbd className={`absolute top-1.5 right-1.5 font-mono text-[8px] px-1 py-0.2 rounded border ${
+              paymentEntries[0]?.method === 'Cartão' && paymentEntries.length === 1
+                ? 'bg-blue-700 text-white border-blue-400'
+                : 'bg-white text-slate-500 border-slate-200'
+            }`}>F2</kbd>
             <CreditCard size={16} />
             <span>Cartão</span>
           </button>
           <button
             type="button"
             onClick={() => selectSingleMethod('PIX')}
-            className={`py-2.5 px-2 rounded-xl border text-xs font-black uppercase flex flex-col items-center gap-1 transition-all active:scale-95 ${
+            className={`py-2.5 px-2 rounded-xl border text-xs font-black uppercase flex flex-col items-center gap-1 transition-all active:scale-95 relative cursor-pointer ${
               paymentEntries[0]?.method === 'PIX' && paymentEntries.length === 1
                 ? 'bg-purple-600 text-white border-purple-600 shadow-xs'
                 : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
             }`}
           >
+            <kbd className={`absolute top-1.5 right-1.5 font-mono text-[8px] px-1 py-0.2 rounded border ${
+              paymentEntries[0]?.method === 'PIX' && paymentEntries.length === 1
+                ? 'bg-purple-700 text-white border-purple-400'
+                : 'bg-white text-slate-500 border-slate-200'
+            }`}>F3</kbd>
             <QrCode size={16} />
             <span>PIX</span>
           </button>
@@ -156,21 +230,26 @@ export const PosCheckoutModal: React.FC<PosCheckoutModalProps> = ({
         {paymentEntries[0]?.method === 'Dinheiro' && quickCashValues.length > 0 && (
           <div className="space-y-1.5 bg-slate-50 p-2.5 rounded-xl border border-slate-200">
             <span className="text-[8px] font-bold text-slate-400 uppercase tracking-wider block">
-              Atalhos de Valor Recebido (Cálculo Rápido de Troco):
+              Atalhos de Valor Recebido (Teclas 1–{quickCashValues.length}):
             </span>
             <div className="flex flex-wrap gap-1.5">
-              {quickCashValues.map((val) => (
+              {quickCashValues.map((val, idx) => (
                 <button
                   key={val}
                   type="button"
                   onClick={() => updatePaymentEntry(0, 'amount', val)}
-                  className={`px-2.5 py-1 rounded-lg font-mono text-xs font-black transition-all active:scale-95 border ${
+                  className={`px-2.5 py-1 rounded-lg font-mono text-xs font-black transition-all active:scale-95 border flex items-center gap-1.5 cursor-pointer ${
                     paymentEntries[0].amount === val
                       ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
                       : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-300'
                   }`}
                 >
-                  {formatCurrency(val)}
+                  <kbd className={`text-[8px] px-1 py-0.2 rounded border ${
+                    paymentEntries[0].amount === val
+                      ? 'bg-emerald-700 text-white border-emerald-400'
+                      : 'bg-slate-100 text-slate-500 border-slate-200'
+                  }`}>{idx + 1}</kbd>
+                  <span>{formatCurrency(val)}</span>
                 </button>
               ))}
             </div>
@@ -193,13 +272,19 @@ export const PosCheckoutModal: React.FC<PosCheckoutModalProps> = ({
                 </select>
 
                 <div className="relative flex-1">
-                  <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-mono font-bold text-slate-400">R$</span>
+                  <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-mono font-bold text-slate-400 flex items-center gap-1">
+                    {index === 0 && (
+                      <kbd className="text-[8px] px-1 py-0.2 rounded bg-slate-100 text-slate-500 border border-slate-200">F4</kbd>
+                    )}
+                    <span>R$</span>
+                  </span>
                   <input
+                    ref={index === 0 ? amountInputRef : undefined}
                     type="number"
                     step="any"
                     value={entry.amount || ''}
                     onChange={(e) => updatePaymentEntry(index, 'amount', Number(e.target.value))}
-                    className="w-full bg-white pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 font-mono font-black text-right text-xs outline-none focus:border-emerald-500"
+                    className={`w-full bg-white ${index === 0 ? 'pl-14' : 'pl-8'} pr-3 py-1.5 rounded-lg border border-slate-200 font-mono font-black text-right text-xs outline-none focus:border-emerald-500`}
                     placeholder="0.00"
                   />
                 </div>
@@ -236,9 +321,11 @@ export const PosCheckoutModal: React.FC<PosCheckoutModalProps> = ({
             <button
               type="button"
               onClick={addPaymentEntry}
-              className="w-full py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl font-bold uppercase text-[9px] flex items-center justify-center gap-1.5 transition-colors"
+              className="w-full py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl font-bold uppercase text-[9px] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
             >
-              <Plus size={11} /> Dividir em 2 Formas de Pagamento
+              <Plus size={11} />
+              <span>Dividir em 2 Formas de Pagamento</span>
+              <kbd className="font-mono text-[8px] bg-white text-slate-500 px-1 py-0.2 rounded border border-slate-200">F8</kbd>
             </button>
           )}
         </div>
@@ -269,10 +356,12 @@ export const PosCheckoutModal: React.FC<PosCheckoutModalProps> = ({
         {/* Desconto e Acréscimo */}
         <div className="grid grid-cols-2 gap-2 pt-1 border-t border-slate-100">
           <div>
-            <label className="text-[8px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
-              Desconto (R$)
+            <label className="text-[8px] font-bold text-slate-400 uppercase tracking-wider flex items-center justify-between mb-1">
+              <span>Desconto (R$)</span>
+              <kbd className="font-mono text-[8px] bg-slate-100 text-slate-500 px-1 py-0.2 rounded border border-slate-200">F5</kbd>
             </label>
             <input
+              ref={discountInputRef}
               type="number"
               value={totalDiscount || ''}
               onChange={(e) => {
@@ -288,10 +377,12 @@ export const PosCheckoutModal: React.FC<PosCheckoutModalProps> = ({
           </div>
 
           <div>
-            <label className="text-[8px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
-              Acréscimo (%)
+            <label className="text-[8px] font-bold text-slate-400 uppercase tracking-wider flex items-center justify-between mb-1">
+              <span>Acréscimo (%)</span>
+              <kbd className="font-mono text-[8px] bg-slate-100 text-slate-500 px-1 py-0.2 rounded border border-slate-200">F6</kbd>
             </label>
             <input
+              ref={surchargeInputRef}
               type="number"
               value={totalSurcharge || ''}
               onChange={(e) => {
@@ -381,6 +472,7 @@ export const PosCheckoutModal: React.FC<PosCheckoutModalProps> = ({
               <>
                 <CheckCircle2 size={16} />
                 <span>CONFIRMAR E FINALIZAR VENDA</span>
+                <kbd className="font-mono text-[9px] bg-emerald-700/90 text-white px-1.5 py-0.5 rounded border border-emerald-400">F10 / Enter</kbd>
               </>
             )}
           </button>
@@ -388,10 +480,22 @@ export const PosCheckoutModal: React.FC<PosCheckoutModalProps> = ({
             type="button"
             disabled={isSubmittingSale}
             onClick={onClose}
-            className="w-full py-2 text-slate-400 hover:text-slate-600 text-[10px] font-bold uppercase tracking-wider transition-colors"
+            className="w-full py-2 text-slate-400 hover:text-slate-600 text-[10px] font-bold uppercase tracking-wider transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
           >
-            Cancelar
+            <span>Cancelar</span>
+            <kbd className="font-mono text-[8.5px] bg-slate-100 text-slate-500 px-1.5 py-0.2 rounded border border-slate-200">Esc</kbd>
           </button>
+
+          <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-[8.5px] font-mono text-slate-400">
+            <span><strong>F1</strong> Dinheiro</span>
+            <span><strong>F2</strong> Cartão</span>
+            <span><strong>F3</strong> PIX</span>
+            <span><strong>F4</strong> Valor</span>
+            <span><strong>F5</strong> Desc.</span>
+            <span><strong>F6</strong> Acrésc.</span>
+            <span><strong>F8</strong> Dividir</span>
+            <span><strong>Tab</strong> Campos</span>
+          </div>
         </div>
       </div>
     </div>

@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { ShoppingCart, History, User as UserIcon, Camera, ImageIcon, Trash2, Loader2, Maximize2, Minimize2, Lightbulb, Crown, Pill } from 'lucide-react';
+import { ShoppingCart, History, User as UserIcon, Camera, ImageIcon, Trash2, Loader2, Maximize2, Minimize2, Lightbulb, Crown, Pill, Keyboard } from 'lucide-react';
 import { AppSettings, User } from '../../types';
 
 interface PosHeaderProps {
@@ -29,6 +29,7 @@ interface PosHeaderProps {
   totalActiveTerminals?: number;
   onOpenTerminalsModal?: () => void;
   onSwitchUserRequest?: (user: User) => void;
+  onOpenShortcutsHelp?: () => void;
 }
 
 export const PosHeader: React.FC<PosHeaderProps> = ({
@@ -57,7 +58,8 @@ export const PosHeader: React.FC<PosHeaderProps> = ({
   terminalName = 'PDV 01',
   totalActiveTerminals = 1,
   onOpenTerminalsModal,
-  onSwitchUserRequest
+  onSwitchUserRequest,
+  onOpenShortcutsHelp
 }) => {
   const isServing = cartLength > 0;
   const isDark = theme === 'dark';
@@ -250,21 +252,34 @@ export const PosHeader: React.FC<PosHeaderProps> = ({
           </select>
         </div>
 
-        {/* Atalhos Rápidos */}
-        <div className={`hidden xl:flex items-center gap-1 text-[9px] font-mono ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-          <button onClick={onFocusSearch} className={`px-1.5 py-1 rounded font-bold transition-colors ${
+        {/* Atalhos Rápidos Visíveis */}
+        <div className={`hidden lg:flex items-center gap-1 text-[9px] font-mono ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+          {onOpenShortcutsHelp && (
+            <button
+              type="button"
+              onClick={onOpenShortcutsHelp}
+              className={`px-1.5 py-1 rounded font-bold transition-colors flex items-center gap-1 border cursor-pointer ${
+                isDark ? 'bg-blue-500/15 hover:bg-blue-500/25 text-blue-300 border-blue-500/30' : 'bg-blue-50 hover:bg-blue-100 text-blue-700 border-blue-200'
+              }`}
+              title="Ver todos os atalhos de teclado (F1)"
+            >
+              <Keyboard size={11} />
+              <span>F1 Teclado</span>
+            </button>
+          )}
+          <button type="button" onClick={onFocusSearch} className={`px-1.5 py-1 rounded font-bold transition-colors cursor-pointer ${
             isDark ? 'bg-slate-800 hover:bg-slate-700 text-slate-300' : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200'
-          }`}>
+          }`} title="Focar busca ou leitor (F2)">
             F2 Buscar
           </button>
-          <button onClick={onClearCart} disabled={cartLength === 0} className={`px-1.5 py-1 rounded font-bold transition-colors disabled:opacity-40 ${
+          <button type="button" onClick={onClearCart} disabled={cartLength === 0} className={`px-1.5 py-1 rounded font-bold transition-colors disabled:opacity-40 cursor-pointer ${
             isDark ? 'bg-slate-800 hover:bg-slate-700 text-slate-300' : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200'
-          }`}>
+          }`} title="Cancelar cupom e limpar itens (F4)">
             F4 Limpar
           </button>
-          <button onClick={onOpenCheckout} disabled={cartLength === 0} className={`px-1.5 py-1 rounded font-bold transition-colors border disabled:opacity-40 ${
+          <button type="button" onClick={onOpenCheckout} disabled={cartLength === 0} className={`px-1.5 py-1 rounded font-bold transition-colors border disabled:opacity-40 cursor-pointer ${
             isDark ? 'bg-emerald-950 hover:bg-emerald-900 text-emerald-300 border-emerald-800' : 'bg-emerald-100 hover:bg-emerald-200 text-emerald-800 border-emerald-300'
-          }`}>
+          }`} title="Finalizar venda / pagamento (F10)">
             F10 Receber
           </button>
         </div>
@@ -272,22 +287,27 @@ export const PosHeader: React.FC<PosHeaderProps> = ({
         {/* ÍCONE DE LÂMPADA: ALTERNA ENTRE TEMA ESCURO E CLARO */}
         {onToggleTheme && (
           <button 
+            type="button"
             onClick={onToggleTheme} 
-            className={`p-2 rounded-xl transition-all shadow-xs flex items-center justify-center border cursor-pointer active:scale-90 ${
+            className={`px-2 py-2 rounded-xl transition-all shadow-xs flex items-center justify-center gap-1 border cursor-pointer active:scale-90 ${
               isDark 
                 ? 'text-amber-400 bg-slate-800 hover:bg-slate-700 border-slate-700/80 hover:text-amber-300' 
                 : 'text-amber-600 bg-slate-100 hover:bg-slate-200 border-slate-200 hover:text-amber-700'
             }`}
-            title={isDark ? "Mudar para Modo Claro" : "Mudar para Modo Escuro"}
+            title={isDark ? "Mudar para Modo Claro (F9)" : "Mudar para Modo Escuro (F9)"}
           >
             <Lightbulb size={15} className={isDark ? 'fill-amber-400/20' : 'fill-amber-500'} />
+            <kbd className={`hidden xl:inline text-[8px] font-mono px-1 py-0.2 rounded ${
+              isDark ? 'bg-slate-900 text-amber-300 border border-slate-700' : 'bg-white text-slate-600 border border-slate-300'
+            }`}>F9</kbd>
           </button>
         )}
 
         {/* Botão de Histórico */}
         <button 
+          type="button"
           onClick={onOpenHistory} 
-          className={`p-2 rounded-xl transition-all shadow-xs flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider border ${
+          className={`p-2 rounded-xl transition-all shadow-xs flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider border cursor-pointer ${
             isDark 
               ? 'text-slate-300 bg-slate-800 hover:bg-slate-700 hover:text-white border-slate-700/80' 
               : 'text-slate-700 bg-slate-100 hover:bg-slate-200 border-slate-200'
@@ -296,13 +316,17 @@ export const PosHeader: React.FC<PosHeaderProps> = ({
         >
           <History size={15} />
           <span className="hidden sm:inline">Histórico</span>
+          <kbd className={`hidden xl:inline text-[8px] font-mono px-1 py-0.2 rounded ${
+            isDark ? 'bg-slate-900 text-slate-300 border border-slate-700' : 'bg-white text-slate-600 border border-slate-300'
+          }`}>F7</kbd>
         </button>
 
         {/* Botão de Tela Cheia (F11 / Monitor Completo) */}
         {onToggleFullscreen && (
           <button 
+            type="button"
             onClick={onToggleFullscreen} 
-            className={`p-2 rounded-xl transition-all shadow-xs flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider border ${
+            className={`p-2 rounded-xl transition-all shadow-xs flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider border cursor-pointer ${
               isFullscreen 
                 ? 'bg-blue-600 text-white border-blue-500 hover:bg-blue-700' 
                 : isDark 
@@ -313,6 +337,11 @@ export const PosHeader: React.FC<PosHeaderProps> = ({
           >
             {isFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
             <span className="hidden lg:inline">{isFullscreen ? 'Sair Cheia' : 'Tela Cheia'}</span>
+            <kbd className={`hidden xl:inline text-[8px] font-mono px-1 py-0.2 rounded ${
+              isFullscreen
+                ? 'bg-blue-700 text-white border border-blue-400'
+                : isDark ? 'bg-slate-900 text-slate-300 border border-slate-700' : 'bg-white text-slate-600 border border-slate-300'
+            }`}>F11</kbd>
           </button>
         )}
       </div>

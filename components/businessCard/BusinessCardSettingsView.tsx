@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { AppSettings, BusinessCardSettings } from '../../types';
+import { getAppBaseUrl } from '../../utils';
 import { copyToClipboard, generateWifiQrString } from '../../utils/pixPayload';
 
 interface BusinessCardSettingsViewProps {
@@ -83,9 +84,8 @@ export const BusinessCardSettingsView: React.FC<BusinessCardSettingsViewProps> =
   const [showPrintModal, setShowPrintModal] = useState(false);
   const [previewTab, setPreviewTab] = useState<'editor' | 'preview'>('editor');
 
-  const cardUrl = typeof window !== 'undefined' 
-    ? `${window.location.origin}/cartao/${settings.catalogSlug || tenantId}`
-    : `/cartao/${tenantId}`;
+  const baseUrl = getAppBaseUrl(settings);
+  const cardUrl = `${baseUrl}/cartao/${encodeURIComponent(settings.catalogSlug || tenantId)}`;
 
   useEffect(() => {
     if (typeof window !== 'undefined' && cardUrl) {

@@ -1,6 +1,6 @@
 
 import React, { useState, useMemo, useEffect } from 'react';
-import { Image as ImageIcon, Camera, FileText, Palette, MoveHorizontal, MoreVertical, ArrowLeft, ArrowRight, Check, Layout, Pipette, X, AlertCircle, Users, Shield, ShieldAlert, UserPlus, Trash2, User as UserIcon, Loader2, Lock, MapPin, Phone, KeyRound, Briefcase, Smartphone, Download, Upload, LogOut, Bell, Package, DollarSign, Percent, Save, Edit2, ChevronRight, Globe, Sparkles, Zap, Plus, Store, Key, Building, CreditCard } from 'lucide-react';
+import { Image as ImageIcon, Camera, FileText, Palette, MoveHorizontal, MoreVertical, ArrowLeft, ArrowRight, Check, Layout, Pipette, X, AlertCircle, Users, Shield, ShieldAlert, UserPlus, Trash2, User as UserIcon, Loader2, Lock, MapPin, Phone, KeyRound, Briefcase, Smartphone, Download, Upload, LogOut, Bell, Package, DollarSign, Percent, Save, Edit2, ChevronRight, Sparkles, Zap, Plus, Store, Key, Building, CreditCard } from 'lucide-react';
 import { AppSettings, User, ServiceOrder, Product, Sale, Transaction, Employee, Customer } from '../types';
 import { BRAZIL_STATES } from '../utils/taxProfiles';
 import { OnlineDB } from '../utils/api';
@@ -2343,56 +2343,15 @@ const SettingsTab: React.FC<Props> = ({
                  <p className="text-[9px] text-slate-400">Usado no envio automático de mensagens e recibos no WhatsApp dos seus clientes.</p>
               </div>
 
-              {/* NOTA DE SINCRONIZAÇÃO */}
-              <div className="p-3 bg-emerald-50/70 border border-emerald-200/80 rounded-2xl flex items-center gap-2.5">
-                <Check size={14} className="text-emerald-600 shrink-0" />
-                <p className="text-[10px] text-emerald-800 font-bold leading-tight">
-                  Todas as alterações em Razão Social, Nome Fantasia, CNPJ, IE e Cidade/UF são sincronizadas automaticamente com as emissões fiscais NFC-e/NF-e e o layout de impressão da DANFE.
-                </p>
-              </div>
-           </div>
-
-           {/* DOMÍNIO BASE DOS LINKS EXTERNOS E QR CODE */}
-           <div className="space-y-1.5 pt-3 border-t border-slate-100">
-              <div className="flex items-center justify-between">
-                <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1.5">
-                  <Globe size={11} className="text-blue-500" /> Domínio Base (Links Externos & QR Codes)
-                </label>
-                {isAdmin && typeof window !== 'undefined' && (
-                  <button
-                    type="button"
-                    onClick={() => updateSetting('customDomain', window.location.origin)}
-                    className="text-[9px] font-bold text-blue-600 hover:text-blue-700 active:scale-95 transition-all cursor-pointer underline"
-                  >
-                    Usar domínio atual
-                  </button>
-                )}
-              </div>
-              <div className="flex items-center gap-2">
-                <input 
-                  readOnly={!isAdmin} 
-                  type="text" 
-                  value={settings.customDomain || ''} 
-                  onChange={(e) => updateSetting('customDomain', e.target.value.trim())} 
-                  className="flex-1 px-4 py-2.5 bg-slate-50 rounded-xl text-xs font-bold font-mono text-slate-700 outline-none focus:ring-2 focus:ring-blue-500/20 transition-all" 
-                  placeholder={typeof window !== 'undefined' ? `${window.location.origin} (automático)` : 'https://seusistema.com'} 
-                />
-                {settings.customDomain && isAdmin && (
-                  <button
-                    type="button"
-                    onClick={() => updateSetting('customDomain', '')}
-                    className="px-3 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl text-[10px] font-bold active:scale-95 transition-all cursor-pointer shrink-0"
-                    title="Limpar e usar detecção automática"
-                  >
-                    Resetar
-                  </button>
-                )}
-              </div>
-              <p className="text-[10px] text-slate-400 leading-tight">
-                Usado como base para gerar os links externos e QR Codes de <strong>Teste de Hardware</strong> e <strong>Acompanhamento de O.S.</strong> Se deixar em branco, o sistema detecta e usa o domínio atual automaticamente, mantendo todos os links funcionando mesmo se você trocar de domínio ou hospedar em outro servidor.
-              </p>
-           </div>
-        </div>
+               {/* NOTA DE SINCRONIZAÇÃO */}
+               <div className="p-3 bg-emerald-50/70 border border-emerald-200/80 rounded-2xl flex items-center gap-2.5">
+                 <Check size={14} className="text-emerald-600 shrink-0" />
+                 <p className="text-[10px] text-emerald-800 font-bold leading-tight">
+                   Todas as alterações em Razão Social, Nome Fantasia, CNPJ, IE e Cidade/UF são sincronizadas automaticamente com as emissões fiscais NFC-e/NF-e e o layout de impressão da DANFE.
+                 </p>
+               </div>
+            </div>
+         </div>
 
         {/* OUTRAS CONFIGURAÇÕES */}
         <div className="grid grid-cols-2 gap-3">

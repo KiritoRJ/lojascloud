@@ -64,23 +64,19 @@ export const getProductEffectivePrice = (product: { salePrice: number; promotion
 };
 
 /**
- * Retorna a URL base do sistema para links externos (como Teste de Hardware e Acompanhamento de O.S.).
- * Se a loja configurou um domínio customizado em Configurações, prioriza essa URL.
- * Caso contrário, utiliza dinamicamente o window.location.origin atual do navegador,
- * garantindo que funcione perfeitamente mesmo que o domínio seja trocado ou migrado.
+ * Retorna a URL base atual do sistema para links externos (como Teste de Hardware e Acompanhamento de O.S.).
+ * Adapta-se sempre automaticamente ao domínio ativo no navegador, garantindo funcionamento
+ * consistente para usuários externos sem depender de configuração manual.
  */
-export const getAppBaseUrl = (settings?: { customDomain?: string } | null): string => {
-  const custom = settings?.customDomain?.trim();
-  if (custom) {
-    let clean = custom.replace(/\/+$/, '');
-    if (!clean.startsWith('http://') && !clean.startsWith('https://')) {
-      clean = `https://${clean}`;
+export const getAppBaseUrl = (_settings?: { customDomain?: string } | null): string => {
+  if (typeof window !== 'undefined') {
+    const origin = window.location?.origin;
+    if (origin && origin !== 'null' && !origin.startsWith('file://')) {
+      return origin.replace(/\/+$/, '');
     }
-    return clean;
-  }
-
-  if (typeof window !== 'undefined' && window.location?.origin) {
-    return window.location.origin;
+    if (window.location?.protocol?.startsWith('http') && window.location?.host) {
+      return `${window.location.protocol}//${window.location.host}`.replace(/\/+$/, '');
+    }
   }
 
   return '';

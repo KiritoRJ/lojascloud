@@ -331,18 +331,27 @@ const App: React.FC = () => {
   const searchParams = new URLSearchParams(window.location.search);
   const hash = window.location.hash || '';
 
+  const safeDecodeParam = (val: string | null) => {
+    if (!val) return null;
+    try {
+      return decodeURIComponent(val).trim() || null;
+    } catch {
+      return val.trim() || null;
+    }
+  };
+
   // 1. Extração universal do Token de Teste de Hardware
   let hardwareTestToken: string | null = null;
   if (pathname.startsWith('/teste-hardware/') || pathname.startsWith('/test/')) {
     const raw = pathname.startsWith('/teste-hardware/')
       ? pathname.split('/teste-hardware/')[1]
       : pathname.split('/test/')[1];
-    hardwareTestToken = raw?.split('/')[0]?.split('?')[0]?.split('#')[0] || null;
+    hardwareTestToken = safeDecodeParam(raw?.split('/')[0]?.split('?')[0]?.split('#')[0] || null);
   } else if (pathname === '/teste-hardware' || pathname === '/test') {
-    hardwareTestToken = searchParams.get('token') || searchParams.get('id') || searchParams.get('os') || null;
+    hardwareTestToken = safeDecodeParam(searchParams.get('token') || searchParams.get('id') || searchParams.get('os') || null);
   }
   if (!hardwareTestToken) {
-    hardwareTestToken = searchParams.get('teste-hardware') || searchParams.get('test') || searchParams.get('hardware-test') || searchParams.get('hardware_test') || null;
+    hardwareTestToken = safeDecodeParam(searchParams.get('teste-hardware') || searchParams.get('test') || searchParams.get('hardware-test') || searchParams.get('hardware_test') || null);
   }
   if (!hardwareTestToken && hash) {
     const cleanHash = hash.replace(/^#\/?/, '');
@@ -350,54 +359,54 @@ const App: React.FC = () => {
       const raw = cleanHash.startsWith('teste-hardware/')
         ? cleanHash.split('teste-hardware/')[1]
         : cleanHash.split('test/')[1];
-      hardwareTestToken = raw?.split('/')[0]?.split('?')[0] || null;
+      hardwareTestToken = safeDecodeParam(raw?.split('/')[0]?.split('?')[0] || null);
     }
   }
 
   // 2. Extração universal do Token de Acompanhamento Público
   let publicTrackingToken: string | null = null;
   if (pathname.startsWith('/acompanhamento/')) {
-    publicTrackingToken = pathname.split('/acompanhamento/')[1]?.split('/')[0]?.split('?')[0]?.split('#')[0] || null;
+    publicTrackingToken = safeDecodeParam(pathname.split('/acompanhamento/')[1]?.split('/')[0]?.split('?')[0]?.split('#')[0] || null);
   } else if (pathname === '/acompanhamento') {
-    publicTrackingToken = searchParams.get('token') || searchParams.get('id') || null;
+    publicTrackingToken = safeDecodeParam(searchParams.get('token') || searchParams.get('id') || null);
   }
   if (!publicTrackingToken) {
-    publicTrackingToken = searchParams.get('track') || searchParams.get('acompanhamento') || null;
+    publicTrackingToken = safeDecodeParam(searchParams.get('track') || searchParams.get('acompanhamento') || null);
   }
   if (!publicTrackingToken && hash) {
     const cleanHash = hash.replace(/^#\/?/, '');
     if (cleanHash.startsWith('acompanhamento/')) {
-      publicTrackingToken = cleanHash.split('acompanhamento/')[1]?.split('/')[0]?.split('?')[0] || null;
+      publicTrackingToken = safeDecodeParam(cleanHash.split('acompanhamento/')[1]?.split('/')[0]?.split('?')[0] || null);
     }
   }
 
   // 3. Catálogo público (apenas rotas explícitas /catalogo/ ou parâmetros de catálogo)
-  let catalogTenantId = searchParams.get('catalog') || searchParams.get('loja');
+  let catalogTenantId = safeDecodeParam(searchParams.get('catalog') || searchParams.get('loja'));
   let catalogSlug: string | null = null;
   
   if (pathname.startsWith('/catalogo/')) {
-    catalogTenantId = pathname.split('/catalogo/')[1].replace(/\/$/, '');
+    catalogTenantId = safeDecodeParam(pathname.split('/catalogo/')[1]?.split('/')[0]?.split('?')[0]?.split('#')[0] || null);
   } else if (pathname.startsWith('/loja/')) {
-    catalogTenantId = pathname.split('/loja/')[1].replace(/\/$/, '');
+    catalogTenantId = safeDecodeParam(pathname.split('/loja/')[1]?.split('/')[0]?.split('?')[0]?.split('#')[0] || null);
   }
 
   // 4. Cartão de Visita Digital da Loja (acesso externo cliente)
-  let businessCardTenantId: string | null = searchParams.get('cartao') || searchParams.get('card') || searchParams.get('bio') || null;
+  let businessCardTenantId: string | null = safeDecodeParam(searchParams.get('cartao') || searchParams.get('card') || searchParams.get('bio') || null);
   if (pathname.startsWith('/cartao/')) {
-    businessCardTenantId = pathname.split('/cartao/')[1]?.split('/')[0]?.split('?')[0]?.split('#')[0] || null;
+    businessCardTenantId = safeDecodeParam(pathname.split('/cartao/')[1]?.split('/')[0]?.split('?')[0]?.split('#')[0] || null);
   } else if (pathname.startsWith('/card/')) {
-    businessCardTenantId = pathname.split('/card/')[1]?.split('/')[0]?.split('?')[0]?.split('#')[0] || null;
+    businessCardTenantId = safeDecodeParam(pathname.split('/card/')[1]?.split('/')[0]?.split('?')[0]?.split('#')[0] || null);
   } else if (pathname.startsWith('/bio/')) {
-    businessCardTenantId = pathname.split('/bio/')[1]?.split('/')[0]?.split('?')[0]?.split('#')[0] || null;
+    businessCardTenantId = safeDecodeParam(pathname.split('/bio/')[1]?.split('/')[0]?.split('?')[0]?.split('#')[0] || null);
   } else if (pathname === '/cartao' || pathname === '/card' || pathname === '/bio') {
-    businessCardTenantId = searchParams.get('loja') || searchParams.get('id') || searchParams.get('tenant') || null;
+    businessCardTenantId = safeDecodeParam(searchParams.get('loja') || searchParams.get('id') || searchParams.get('tenant') || null);
   }
   if (!businessCardTenantId && hash) {
     const cleanHash = hash.replace(/^#\/?/, '');
     if (cleanHash.startsWith('cartao/')) {
-      businessCardTenantId = cleanHash.split('cartao/')[1]?.split('/')[0]?.split('?')[0] || null;
+      businessCardTenantId = safeDecodeParam(cleanHash.split('cartao/')[1]?.split('/')[0]?.split('?')[0] || null);
     } else if (cleanHash.startsWith('card/')) {
-      businessCardTenantId = cleanHash.split('card/')[1]?.split('/')[0]?.split('?')[0] || null;
+      businessCardTenantId = safeDecodeParam(cleanHash.split('card/')[1]?.split('/')[0]?.split('?')[0] || null);
     }
   }
 

@@ -2167,7 +2167,7 @@ const ServiceOrderTab: React.FC<Props> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      const link = `${window.location.origin}/acompanhamento/${editingOrder.trackingToken || editingOrder.id}`;
+                      const link = getTrackingUrl(editingOrder.trackingToken || editingOrder.id, settings);
                       navigator.clipboard.writeText(link);
                       alert('Link de acompanhamento copiado! Envie para o WhatsApp do cliente para ele aprovar.');
                     }}

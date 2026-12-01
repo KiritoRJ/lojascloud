@@ -129,6 +129,9 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({ tenantId, catalogSlug
         
         if (catalogSlug) {
           activeTenantId = await OnlineDB.getTenantIdBySlug(catalogSlug);
+        } else if (activeTenantId && !activeTenantId.startsWith('LOJA_') && !activeTenantId.startsWith('T_')) {
+          const resolved = await OnlineDB.getTenantIdBySlug(activeTenantId);
+          if (resolved) activeTenantId = resolved;
         }
         
         if (activeTenantId) {

@@ -6,6 +6,9 @@ plugins {
 def loadEnvProps = {
     def props = new Properties()
     def envFile = rootProject.file('.env')
+    if (!envFile.exists()) {
+        envFile = rootProject.file('.env.example')
+    }
     if (envFile.exists()) {
         envFile.eachLine('UTF-8') { line ->
             def trimmed = line.trim()
@@ -20,10 +23,10 @@ def loadEnvProps = {
     return props
 }
 def envProps = loadEnvProps()
-def lcGithubRepo = (project.findProperty('LC_GITHUB_REPO') ?: envProps.getProperty('LC_GITHUB_REPO', '')).toString().replace('"', '\\"')
+def lcGithubRepo = (project.findProperty('LC_GITHUB_REPO') ?: envProps.getProperty('LC_GITHUB_REPO', 'KiritoRJ/lojascloud')).toString().replace('"', '\\"')
 def lcGithubBranch = (project.findProperty('LC_GITHUB_BRANCH') ?: envProps.getProperty('LC_GITHUB_BRANCH', 'desktop-dist')).toString().replace('"', '\\"')
 def lcGithubToken = (project.findProperty('LC_GITHUB_TOKEN') ?: envProps.getProperty('LC_GITHUB_TOKEN', '')).toString().replace('"', '\\"')
-def lcUpdateUrl = (project.findProperty('LC_UPDATE_URL') ?: envProps.getProperty('LC_UPDATE_URL', 'https://lovely-empanada-d13b49.netlify.app/')).toString().replace('"', '\\"')
+def lcUpdateUrl = (project.findProperty('LC_UPDATE_URL') ?: envProps.getProperty('LC_UPDATE_URL', 'https://lojascloud-1d7d.vercel.app/')).toString().replace('"', '\\"')
 
 android {
     namespace 'com.assistencia.app'

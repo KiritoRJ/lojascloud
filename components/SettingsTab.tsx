@@ -203,7 +203,11 @@ const SettingsTab: React.FC<Props> = ({
         setIsAndroidConfigOpen(false);
         const verTag = res?.version ? ` (v${res.version})` : '';
         alert(`Atualizado${verTag} pela branch '${res.branch || branchArg || 'desktop-dist'}' (${res.files || 0} arquivos)! O aplicativo vai reiniciar agora.`);
-        window.location.reload();
+        if (bridge.reloadApp) {
+          bridge.reloadApp();
+        } else {
+          window.location.replace(`${window.location.origin}/?v=${Date.now()}`);
+        }
       } else {
         if (res?.needsConfig) {
           setIsAndroidConfigOpen(true);
@@ -1395,47 +1399,42 @@ const SettingsTab: React.FC<Props> = ({
         )}
 
         {isUserModalOpen && isAdmin && (
-          <div className="fixed inset-0 bg-slate-950/80 z-[100] flex flex-col justify-end md:justify-center p-4 backdrop-blur-md">
-            <div className="bg-white w-full max-w-2xl mx-auto rounded-[3.5rem] shadow-2xl overflow-hidden animate-in slide-in-from-bottom-10 border border-slate-100 flex flex-col max-h-[90vh]">
-              <div className="p-8 border-b border-slate-50 flex items-center justify-between shrink-0">
-                <h3 className="text-xl font-black text-slate-800 uppercase tracking-tighter">{isEditingUser ? 'Editar Colaborador' : 'Novo Colaborador'}</h3>
-                <button onClick={() => { setIsUserModalOpen(false); setIsEditingUser(false); }} className="text-slate-400 p-3 bg-slate-50 rounded-full active:scale-90"><X size={20} /></button>
+          <div className="fixed inset-0 bg-slate-950/80 z-[100] flex flex-col justify-end md:justify-center p-2 sm:p-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-md">
+            <div className="bg-white w-full max-w-lg mx-auto rounded-3xl shadow-2xl overflow-hidden animate-in slide-in-from-bottom-10 border border-slate-100 flex flex-col max-h-[88dvh]">
+              <div className="px-4 py-3.5 sm:px-6 border-b border-slate-100 flex items-center justify-between shrink-0">
+                <h3 className="text-sm sm:text-base font-black text-slate-800 uppercase tracking-tight">{isEditingUser ? 'Editar Colaborador' : 'Novo Colaborador'}</h3>
+                <button onClick={() => { setIsUserModalOpen(false); setIsEditingUser(false); }} className="text-slate-400 p-2 bg-slate-50 hover:bg-slate-100 rounded-full active:scale-90"><X size={18} /></button>
               </div>
               
-              <div className="p-8 space-y-8 overflow-y-auto flex-1 hide-scrollbar">
+              <div className="p-4 sm:p-6 space-y-4 overflow-y-auto flex-1 hide-scrollbar">
                 {/* Cabeçalho com Foto e Nome */}
-                <div className="flex flex-col md:flex-row items-center gap-8">
-                  <div className="flex flex-col items-center gap-3">
-                    <button onClick={triggerUserPhotoUpload} className="relative group">
-                      <div className="w-24 h-24 bg-slate-50 rounded-[2.5rem] border-4 border-dashed border-slate-200 flex items-center justify-center overflow-hidden active:scale-95 transition-transform">
-                        {isCompressing ? <Loader2 className="animate-spin text-blue-500" /> : newUserPhoto ? <img src={newUserPhoto} className="w-full h-full object-cover" /> : <Camera className="text-slate-200" size={32} />}
-                      </div>
-                    </button>
-                    <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest">Foto do Perfil</p>
-                  </div>
-                  
-                  <div className="flex-1 w-full space-y-4">
-                    <div className="space-y-1">
-                      <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-4">Nome Completo</label>
-                      <input 
-                        value={newUserName} 
-                        onChange={(e) => setNewUserName(e.target.value)} 
-                        placeholder="NOME DO PROFISSIONAL" 
-                        className="w-full px-6 py-4 bg-slate-50 border border-slate-100 rounded-3xl outline-none font-black uppercase text-xs focus:ring-4 focus:ring-slate-100 transition-all" 
-                      />
+                <div className="flex items-center gap-3.5">
+                  <button onClick={triggerUserPhotoUpload} className="relative group shrink-0">
+                    <div className="w-16 h-16 bg-slate-50 rounded-2xl border-2 border-dashed border-slate-200 flex items-center justify-center overflow-hidden active:scale-95 transition-transform">
+                      {isCompressing ? <Loader2 className="animate-spin text-blue-500" size={18} /> : newUserPhoto ? <img src={newUserPhoto} className="w-full h-full object-cover" /> : <Camera className="text-slate-300" size={22} />}
                     </div>
+                  </button>
+                  
+                  <div className="flex-1 min-w-0 space-y-1">
+                    <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest block">Nome Completo</label>
+                    <input 
+                      value={newUserName} 
+                      onChange={(e) => setNewUserName(e.target.value)} 
+                      placeholder="NOME DO PROFISSIONAL" 
+                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200/80 rounded-xl outline-none font-bold uppercase text-xs focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400 transition-all" 
+                    />
                   </div>
                 </div>
 
                 {/* Dados do Funcionário */}
-                <div className="space-y-6">
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-3">
+                  <div className="grid grid-cols-2 gap-2.5">
                     <div className="space-y-1">
-                      <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-4">Cargo</label>
+                      <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest block">Cargo</label>
                       <select 
                         value={employeeFormData.role}
                         onChange={e => setEmployeeFormData({...employeeFormData, role: e.target.value as any})}
-                        className="w-full px-6 py-4 bg-slate-50 border border-slate-100 rounded-3xl outline-none font-black uppercase text-xs focus:ring-4 focus:ring-slate-100 transition-all"
+                        className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200/80 rounded-xl outline-none font-bold uppercase text-xs focus:border-blue-400 transition-all"
                       >
                         <option value="vendedor">Vendedor</option>
                         <option value="tecnico">Técnico</option>
@@ -1444,11 +1443,11 @@ const SettingsTab: React.FC<Props> = ({
                       </select>
                     </div>
                     <div className="space-y-1">
-                      <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-4">Status</label>
+                      <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest block">Status</label>
                       <select 
                         value={employeeFormData.status}
                         onChange={e => setEmployeeFormData({...employeeFormData, status: e.target.value as any})}
-                        className="w-full px-6 py-4 bg-slate-50 border border-slate-100 rounded-3xl outline-none font-black uppercase text-xs focus:ring-4 focus:ring-slate-100 transition-all"
+                        className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200/80 rounded-xl outline-none font-bold uppercase text-xs focus:border-blue-400 transition-all"
                       >
                         <option value="active">Ativo</option>
                         <option value="inactive">Inativo</option>
@@ -1456,72 +1455,69 @@ const SettingsTab: React.FC<Props> = ({
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="grid grid-cols-2 gap-2.5">
                     <div className="space-y-1">
-                      <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-4">CPF</label>
+                      <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest block">CPF</label>
                       <input 
                         value={employeeFormData.cpf || ''}
                         onChange={e => setEmployeeFormData({...employeeFormData, cpf: e.target.value})}
                         placeholder="000.000.000-00"
-                        className="w-full px-6 py-4 bg-slate-50 border border-slate-100 rounded-3xl outline-none font-black uppercase text-xs focus:ring-4 focus:ring-slate-100 transition-all"
+                        className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200/80 rounded-xl outline-none font-bold uppercase text-xs focus:border-blue-400 transition-all"
                       />
                     </div>
                     <div className="space-y-1">
-                      <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-4">Telefone</label>
+                      <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest block">Telefone</label>
                       <input 
                         value={employeeFormData.phone || ''}
                         onChange={e => setEmployeeFormData({...employeeFormData, phone: e.target.value})}
                         placeholder="(00) 00000-0000"
-                        className="w-full px-6 py-4 bg-slate-50 border border-slate-100 rounded-3xl outline-none font-black uppercase text-xs focus:ring-4 focus:ring-slate-100 transition-all"
+                        className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200/80 rounded-xl outline-none font-bold uppercase text-xs focus:border-blue-400 transition-all"
                       />
                     </div>
                   </div>
 
                   {/* Financeiro */}
-                  <div className="p-6 bg-slate-50 rounded-[2.5rem] space-y-4 border border-slate-100">
-                    <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-2">
-                      <DollarSign size={14} /> Financeiro e Comissões
+                  <div className="p-3.5 bg-slate-50 rounded-2xl space-y-2.5 border border-slate-100">
+                    <h4 className="text-[9px] font-black text-slate-500 uppercase tracking-widest flex items-center gap-1.5">
+                      <DollarSign size={12} /> Financeiro e Comissões
                     </h4>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="grid grid-cols-2 gap-2.5">
                       <div className="space-y-1">
-                        <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest ml-4">Salário Base</label>
+                        <label className="text-[8px] font-black text-slate-400 uppercase tracking-widest block">Salário Base</label>
                         <input 
                           type="number"
                           value={employeeFormData.salaryBase ?? ''}
                           onChange={e => setEmployeeFormData({...employeeFormData, salaryBase: e.target.value === '' ? undefined : Number(e.target.value)})}
-                          className="w-full px-5 py-3 bg-white border border-slate-100 rounded-2xl outline-none font-black text-xs"
+                          className="w-full px-3 py-2 bg-white border border-slate-200/80 rounded-xl outline-none font-bold text-xs"
                         />
                       </div>
                       <div className="space-y-1">
-                        <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest ml-4">Meta Mensal de Vendas (Opcional)</label>
+                        <label className="text-[8px] font-black text-slate-400 uppercase tracking-widest block">Meta Mensal (Opc.)</label>
                         <input 
                           type="number"
                           value={employeeFormData.goalMonthly ?? ''}
                           onChange={e => setEmployeeFormData({...employeeFormData, goalMonthly: e.target.value === '' ? undefined : Number(e.target.value)})}
-                          className="w-full px-5 py-3 bg-white border border-slate-100 rounded-2xl outline-none font-black text-xs"
+                          className="w-full px-3 py-2 bg-white border border-slate-200/80 rounded-xl outline-none font-bold text-xs"
                         />
-                        <p className="text-[8px] text-slate-400 font-medium px-4 mt-1">
-                          Usado para ativar Regras de Comissão que exigem "Meta Batida".
-                        </p>
                       </div>
                       <div className="space-y-1">
-                        <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest ml-4">Tipo de Comissão</label>
+                        <label className="text-[8px] font-black text-slate-400 uppercase tracking-widest block">Tipo de Comissão</label>
                         <select 
                           value={employeeFormData.commissionType}
                           onChange={e => setEmployeeFormData({...employeeFormData, commissionType: e.target.value as any})}
-                          className="w-full px-5 py-3 bg-white border border-slate-100 rounded-2xl outline-none font-black text-[10px] uppercase"
+                          className="w-full px-2.5 py-2 bg-white border border-slate-200/80 rounded-xl outline-none font-bold text-[10px] uppercase"
                         >
                           <option value="sales_percent">% Sobre Venda</option>
                           <option value="profit_percent">% Sobre Lucro</option>
                         </select>
                       </div>
                       <div className="space-y-1">
-                        <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest ml-4">Comissão (%)</label>
+                        <label className="text-[8px] font-black text-slate-400 uppercase tracking-widest block">Comissão (%)</label>
                         <input 
                           type="number"
                           value={employeeFormData.defaultCommissionPercent ?? ''}
                           onChange={e => setEmployeeFormData({...employeeFormData, defaultCommissionPercent: e.target.value === '' ? undefined : Number(e.target.value)})}
-                          className="w-full px-5 py-3 bg-white border border-slate-100 rounded-2xl outline-none font-black text-xs"
+                          className="w-full px-3 py-2 bg-white border border-slate-200/80 rounded-xl outline-none font-bold text-xs"
                         />
                       </div>
                     </div>
@@ -1529,11 +1525,11 @@ const SettingsTab: React.FC<Props> = ({
 
                   {/* Permissões */}
                   {isEditingUser && (
-                    <div className="space-y-4">
-                      <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-2">
-                        <Shield size={14} /> Permissões de Acesso
+                    <div className="space-y-2">
+                      <h4 className="text-[9px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1.5">
+                        <Shield size={12} /> Permissões de Acesso
                       </h4>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div className="grid grid-cols-2 gap-2">
                         {[
                           { key: 'open_os', label: 'Abrir O.S.' },
                           { key: 'sell', label: 'Realizar Vendas' },
@@ -1541,7 +1537,7 @@ const SettingsTab: React.FC<Props> = ({
                           { key: 'edit_price', label: 'Editar Preços' },
                           { key: 'cancel_sale', label: 'Cancelar Vendas' },
                         ].map(perm => (
-                          <label key={perm.key} className="flex items-center gap-3 p-4 bg-slate-50 border border-slate-100 rounded-2xl cursor-pointer hover:bg-white transition-all">
+                          <label key={perm.key} className="flex items-center gap-2.5 p-2.5 bg-slate-50 border border-slate-100 rounded-xl cursor-pointer hover:bg-white transition-all">
                             <input 
                               type="checkbox"
                               checked={(employeeFormData.permissions as any)?.[perm.key]}
@@ -1549,9 +1545,9 @@ const SettingsTab: React.FC<Props> = ({
                                 ...employeeFormData,
                                 permissions: { ...employeeFormData.permissions, [perm.key]: e.target.checked } as any
                               })}
-                              className="w-5 h-5 text-blue-600 rounded-lg border-slate-200 focus:ring-blue-500"
+                              className="w-4 h-4 text-blue-600 rounded border-slate-300 focus:ring-blue-500"
                             />
-                            <span className="text-[10px] font-black text-slate-600 uppercase tracking-widest">{perm.label}</span>
+                            <span className="text-[10px] font-bold text-slate-700 uppercase tracking-tight">{perm.label}</span>
                           </label>
                         ))}
                       </div>
@@ -1562,11 +1558,11 @@ const SettingsTab: React.FC<Props> = ({
                 <button 
                   onClick={handleCreateUser} 
                   disabled={isSaving} 
-                  className="w-full py-6 bg-slate-900 text-white rounded-[2.5rem] font-black uppercase text-[11px] tracking-widest shadow-2xl active:scale-95 transition-all flex items-center justify-center gap-3"
+                  className="w-full py-3.5 bg-slate-900 text-white rounded-2xl font-black uppercase text-[10px] tracking-widest shadow-lg active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer"
                 >
-                  {isSaving ? <Loader2 className="animate-spin" /> : (
+                  {isSaving ? <Loader2 className="animate-spin" size={16} /> : (
                     <>
-                      <Save size={18} />
+                      <Save size={16} />
                       {isEditingUser ? 'Salvar Alterações' : 'Cadastrar Colaborador'}
                     </>
                   )}
@@ -1629,7 +1625,7 @@ const SettingsTab: React.FC<Props> = ({
   }
   if (view === 'subscription' && isAdmin) {
     return (
-      <div className="space-y-4 animate-in slide-in-from-right-10 duration-300 pb-24 max-w-2xl mx-auto px-1 sm:px-3">
+      <div className="space-y-3 animate-in slide-in-from-right-10 duration-300 pb-24 max-w-2xl mx-auto px-1 sm:px-3">
         <div className="flex items-center gap-2.5 bg-white px-3.5 py-3 rounded-2xl border border-slate-100 shadow-xs">
           <button onClick={() => setView('main')} className="p-2 bg-slate-100 hover:bg-slate-200 rounded-xl text-slate-600 active:scale-90 transition-all cursor-pointer">
             <ArrowLeft size={18} />
@@ -1640,185 +1636,139 @@ const SettingsTab: React.FC<Props> = ({
         <div className="space-y-3">
           {/* PLANO ATUAL */}
           {subscriptionStatus && (
-            <div className="bg-white rounded-[3rem] p-8 flex flex-col sm:flex-row items-center justify-between relative overflow-hidden border border-slate-100 shadow-sm gap-6">
-              <div className="flex items-center gap-6 relative z-10">
-                <div className={`w-16 h-16 rounded-3xl flex items-center justify-center shadow-inner ${subscriptionStatus === 'trial' ? 'bg-amber-50 text-amber-600 ring-2 ring-amber-200' : 'bg-emerald-50 text-emerald-600'}`}>
-                  <Shield size={32} />
+            <div className="bg-white rounded-2xl p-4 flex items-center justify-between gap-3 border border-slate-100 shadow-xs">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${subscriptionStatus === 'trial' ? 'bg-amber-50 text-amber-600 ring-1 ring-amber-200' : 'bg-emerald-50 text-emerald-600'}`}>
+                  <Shield size={22} />
                 </div>
-                <div>
-                  <div className="flex items-center gap-2 mb-1">
-                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Plano Atual</p>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Plano Atual</p>
                     {subscriptionStatus === 'trial' && (
-                      <span className="px-2 py-0.5 bg-amber-100 text-amber-800 text-[9px] font-black uppercase rounded-md tracking-wider">
-                        Período de Teste Gratuito
+                      <span className="px-1.5 py-0.5 bg-amber-100 text-amber-800 text-[8px] font-black uppercase rounded">
+                        Teste Grátis
                       </span>
                     )}
                   </div>
-                  <h3 className="font-black text-slate-800 uppercase text-lg leading-tight">
+                  <h3 className="font-black text-slate-800 uppercase text-sm truncate">
                     {getPlanName()}
                   </h3>
+                  <p className="text-[10px] text-slate-500 font-bold">
+                    Válido até {subscriptionExpiresAt ? new Date(subscriptionExpiresAt).toLocaleDateString('pt-BR') : 'N/A'}
+                  </p>
                 </div>
               </div>
-              <div className="text-center sm:text-right relative z-10 bg-slate-50 sm:bg-transparent p-4 sm:p-0 rounded-2xl w-full sm:w-auto flex flex-col sm:items-end gap-1">
-                <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Expira em</p>
-                <p className="font-black text-slate-800 text-lg">
-                  {subscriptionExpiresAt ? new Date(subscriptionExpiresAt).toLocaleDateString('pt-BR') : 'N/A'}
-                </p>
-                {onOpenSubscription && (
-                  <button
-                    type="button"
-                    onClick={onOpenSubscription}
-                    className="mt-1 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-[10px] font-black uppercase tracking-wider shadow-sm transition-all active:scale-95 flex items-center justify-center gap-1.5"
-                  >
-                    <span>{subscriptionStatus === 'trial' ? 'Assinar Plano Definitivo' : 'Mudar / Renovar Plano'}</span>
-                  </button>
-                )}
-              </div>
-              {/* Decorative background element */}
-              <div className="absolute -right-10 -bottom-10 w-40 h-40 bg-slate-50 rounded-full blur-3xl pointer-events-none"></div>
+              {onOpenSubscription && (
+                <button
+                  type="button"
+                  onClick={onOpenSubscription}
+                  className="px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-[9px] font-black uppercase tracking-wider shadow-xs transition-all active:scale-95 shrink-0 cursor-pointer"
+                >
+                  {subscriptionStatus === 'trial' ? 'Assinar' : 'Renovar'}
+                </button>
+              )}
             </div>
           )}
 
           {/* CARD DE UPGRADE DE PLANO */}
           {onOpenSubscription && (
-            <div className="bg-gradient-to-br from-blue-600 via-indigo-700 to-slate-900 rounded-[2.5rem] p-6 text-white shadow-xl shadow-blue-500/10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-5 relative overflow-hidden">
-              <div className="relative z-10 space-y-1">
-                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/20 text-white text-[9px] font-black uppercase tracking-widest backdrop-blur-xs">
-                  <Sparkles size={12} className="text-amber-300" />
-                  Upgrade de Recursos
+            <div className="bg-gradient-to-br from-blue-600 via-indigo-700 to-slate-900 rounded-2xl p-4 text-white shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-3 relative overflow-hidden">
+              <div className="relative z-10 space-y-0.5">
+                <div className="inline-flex items-center gap-1 text-amber-300 text-[9px] font-black uppercase tracking-widest">
+                  <Sparkles size={11} /> Upgrade de Recursos
                 </div>
-                <h4 className="text-lg font-black tracking-tight uppercase">
-                  Deseja aumentar seus limites?
-                </h4>
-                <p className="text-xs text-blue-100/80 max-w-sm leading-relaxed">
-                  Faça upgrade para um plano trimestral ou anual e ganhe mais limites de O.S., produtos no estoque e usuários conectados.
+                <h4 className="text-sm font-black tracking-tight uppercase">Aumente os limites da sua loja</h4>
+                <p className="text-[11px] text-blue-100/85 leading-snug">
+                  Mais O.S., produtos no estoque e usuários conectados.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={onOpenSubscription}
-                className="relative z-10 w-full sm:w-auto px-6 py-3.5 bg-white hover:bg-slate-100 text-slate-950 rounded-2xl font-black text-xs uppercase tracking-wider shadow-lg transition-all active:scale-95 flex items-center justify-center gap-2 shrink-0 cursor-pointer"
+                className="relative z-10 w-full sm:w-auto px-4 py-2.5 bg-white hover:bg-slate-100 text-slate-950 rounded-xl font-black text-[10px] uppercase tracking-wider shadow-sm transition-all active:scale-95 flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
               >
-                <span>Ver Planos & Assinar</span>
-                <ArrowRight size={14} />
+                <span>Ver Planos</span>
+                <ArrowRight size={13} />
               </button>
-              <div className="absolute -right-12 -top-12 w-36 h-36 bg-white/10 rounded-full blur-2xl pointer-events-none" />
             </div>
           )}
 
           {/* LIMITES DETALHADOS */}
-          <div className="bg-white rounded-[3rem] p-8 border border-slate-100 shadow-sm space-y-8">
-            <div className="text-center space-y-2">
-              <h3 className="font-black text-slate-800 uppercase text-sm tracking-widest">Capacidade do Sistema</h3>
-              <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">Acompanhe o uso dos recursos do seu plano</p>
-            </div>
+          <div className="bg-white rounded-2xl p-4 border border-slate-100 shadow-xs space-y-3">
+            <h3 className="font-black text-slate-800 uppercase text-[10px] tracking-widest">Capacidade do Sistema</h3>
 
-            <div className="grid grid-cols-1 gap-4">
-              <div className="bg-slate-50 p-6 rounded-[2rem] flex items-center justify-between">
-                <div className="flex items-center gap-4">
-                  <div className="w-12 h-12 bg-blue-100 text-blue-600 rounded-2xl flex items-center justify-center">
-                    <Users size={24} />
-                  </div>
-                  <div>
-                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Usuários Ativos</p>
-                  </div>
+            <div className="grid grid-cols-3 gap-2">
+              <div className="bg-slate-50 p-3 rounded-xl text-center space-y-1">
+                <div className="w-8 h-8 mx-auto bg-blue-100 text-blue-600 rounded-lg flex items-center justify-center">
+                  <Users size={15} />
                 </div>
-                <div className="text-right">
-                  <p className="font-black text-blue-600 text-2xl leading-none">
-                    {settings.users?.length || 0} 
-                    <span className="text-slate-300 text-sm ml-1">/ {maxUsers === 999 ? '∞' : maxUsers}</span>
-                  </p>
-                </div>
+                <p className="font-black text-blue-600 text-base leading-none">
+                  {settings.users?.length || 0}
+                  <span className="text-slate-400 text-[10px] ml-0.5">/{maxUsers === 999 ? '∞' : maxUsers}</span>
+                </p>
+                <p className="text-[8px] font-black text-slate-400 uppercase tracking-wider">Usuários</p>
               </div>
 
-              <div className="bg-slate-50 p-6 rounded-[2rem] flex items-center justify-between">
-                <div className="flex items-center gap-4">
-                  <div className="w-12 h-12 bg-indigo-100 text-indigo-600 rounded-2xl flex items-center justify-center">
-                    <Smartphone size={24} />
-                  </div>
-                  <div>
-                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Ordens</p>
-                    <p className="text-xs font-bold text-slate-600 uppercase">Limite de O.S.</p>
-                  </div>
+              <div className="bg-slate-50 p-3 rounded-xl text-center space-y-1">
+                <div className="w-8 h-8 mx-auto bg-indigo-100 text-indigo-600 rounded-lg flex items-center justify-center">
+                  <Smartphone size={15} />
                 </div>
-                <div className="text-right">
-                  <p className="font-black text-indigo-600 text-2xl leading-none">
-                    {maxOS === 999 ? '∞' : maxOS}
-                  </p>
-                </div>
+                <p className="font-black text-indigo-600 text-base leading-none">
+                  {maxOS === 999 ? '∞' : maxOS}
+                </p>
+                <p className="text-[8px] font-black text-slate-400 uppercase tracking-wider">Limite O.S.</p>
               </div>
 
-              <div className="bg-slate-50 p-6 rounded-[2rem] flex items-center justify-between">
-                <div className="flex items-center gap-4">
-                  <div className="w-12 h-12 bg-emerald-100 text-emerald-600 rounded-2xl flex items-center justify-center">
-                    <Package size={24} />
-                  </div>
-                  <div>
-                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Produtos</p>
-                    <p className="text-xs font-bold text-slate-600 uppercase">Limite de Estoque</p>
-                  </div>
+              <div className="bg-slate-50 p-3 rounded-xl text-center space-y-1">
+                <div className="w-8 h-8 mx-auto bg-emerald-100 text-emerald-600 rounded-lg flex items-center justify-center">
+                  <Package size={15} />
                 </div>
-                <div className="text-right">
-                  <p className="font-black text-emerald-600 text-2xl leading-none">
-                    {maxProducts === 999 ? '∞' : maxProducts}
-                  </p>
-                </div>
-              </div>
-
-              {/* CRÉDITOS DE IA */}
-              <div className="bg-gradient-to-r from-blue-50/70 to-indigo-50/70 border border-blue-100 p-6 rounded-[2rem] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                <div className="flex items-center gap-4">
-                  <div className="w-12 h-12 bg-blue-600 text-white rounded-2xl flex items-center justify-center shadow-md shadow-blue-500/20">
-                    <Sparkles size={24} className="animate-pulse" />
-                  </div>
-                  <div>
-                    <p className="text-[10px] font-black text-blue-600 uppercase tracking-widest flex items-center gap-1">
-                      <Zap size={12} className="text-amber-500" /> Inteligência Artificial
-                    </p>
-                    <p className="text-xs font-bold text-slate-700 uppercase">Créditos Prioritários de IA</p>
-                    <p className="text-[10px] text-slate-400 mt-0.5">Leituras por foto sem limites ou filas</p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-3 w-full sm:w-auto justify-between sm:justify-end">
-                  <div className="text-left sm:text-right">
-                    <p className="font-black text-blue-700 text-2xl leading-none">
-                      {aiCredits}
-                      <span className="text-slate-400 text-xs ml-1 font-bold">créditos</span>
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setIsAICreditsModalOpen(true)}
-                    className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white rounded-xl text-[10px] font-black uppercase tracking-wider shadow-sm transition-all flex items-center gap-1.5 shrink-0"
-                  >
-                    <Plus size={14} />
-                    <span>Adicionar</span>
-                  </button>
-                </div>
+                <p className="font-black text-emerald-600 text-base leading-none">
+                  {maxProducts === 999 ? '∞' : maxProducts}
+                </p>
+                <p className="text-[8px] font-black text-slate-400 uppercase tracking-wider">Produtos</p>
               </div>
             </div>
 
-            <div className="pt-4 flex flex-col sm:flex-row gap-3">
+            {/* CRÉDITOS DE IA */}
+            <div className="bg-gradient-to-r from-blue-50/80 to-indigo-50/80 border border-blue-100 p-3 rounded-xl flex items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 bg-blue-600 text-white rounded-xl flex items-center justify-center shrink-0">
+                  <Sparkles size={16} />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[9px] font-black text-blue-600 uppercase tracking-wider flex items-center gap-1">
+                    <Zap size={10} className="text-amber-500" /> Créditos de IA :D
+                  </p>
+                  <p className="font-black text-slate-800 text-xs truncate">
+                    {aiCredits} <span className="text-slate-500 font-bold text-[10px]">créditos disponíveis</span>
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsAICreditsModalOpen(true)}
+                className="px-3 py-2 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white rounded-xl text-[9px] font-black uppercase tracking-wider shadow-xs transition-all flex items-center gap-1 shrink-0 cursor-pointer"
+              >
+                <Plus size={12} />
+                <span>Comprar</span>
+              </button>
+            </div>
+
+            <div className="pt-1 grid grid-cols-1 sm:grid-cols-2 gap-2">
               {onOpenSubscription && (
                 <button 
                   type="button"
                   onClick={onOpenSubscription}
-                  className="flex-1 py-5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-2xl font-black uppercase text-[10px] tracking-widest shadow-xl shadow-emerald-500/20 active:scale-95 transition-all flex items-center justify-center gap-2"
+                  className="py-3 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-black uppercase text-[10px] tracking-widest shadow-sm active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer"
                 >
-                  <Shield size={16} />
-                  Fazer Upgrade / Assinar Novo Plano
+                  <Shield size={14} />
+                  Fazer Upgrade / Assinar
                 </button>
               )}
               <button 
-                onClick={() => setIsAICreditsModalOpen(true)}
-                className="flex-1 py-5 bg-blue-600 hover:bg-blue-500 text-white rounded-2xl font-black uppercase text-[10px] tracking-widest shadow-xl shadow-blue-500/20 active:scale-95 transition-all flex items-center justify-center gap-2"
-              >
-                <Sparkles size={16} />
-                Comprar Créditos de IA
-              </button>
-              <button 
                 onClick={() => window.open(`https://wa.me/${supportPhone}?text=Olá, gostaria de falar sobre meu plano na ${settings.storeName}`, '_blank')}
-                className="flex-1 py-5 bg-slate-900 text-white rounded-2xl font-black uppercase text-[10px] tracking-widest shadow-xl active:scale-95 transition-all flex items-center justify-center gap-3"
+                className="py-3 bg-slate-900 text-white rounded-xl font-black uppercase text-[10px] tracking-widest shadow-sm active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer"
               >
                 Falar com Suporte
               </button>
@@ -1857,19 +1807,19 @@ const SettingsTab: React.FC<Props> = ({
   }
   if (view === 'notifications' && isAdmin) {
     return (
-      <div className="space-y-4 animate-in slide-in-from-right-10 duration-300 pb-24 max-w-2xl mx-auto px-1 sm:px-3">
+      <div className="space-y-3 animate-in slide-in-from-right-10 duration-300 pb-24 max-w-2xl mx-auto px-1 sm:px-3">
         <div className="flex items-center gap-2.5 bg-white px-3.5 py-3 rounded-2xl border border-slate-100 shadow-xs">
           <button onClick={() => setView('main')} className="p-2 bg-slate-100 hover:bg-slate-200 rounded-xl text-slate-600 active:scale-90 transition-all cursor-pointer"><ArrowLeft size={18} /></button>
           <h2 className="text-sm sm:text-base font-black text-slate-800 tracking-tight uppercase">Notificações</h2>
         </div>
-        <div className="bg-white rounded-2xl p-4 sm:p-6 shadow-xs border border-slate-100 space-y-4">
+        <div className="bg-white rounded-2xl px-4 py-1.5 shadow-xs border border-slate-100 divide-y divide-slate-100">
           {/* Contas a Pagar */}
-          <div className="flex items-center justify-between">
-            <div>
-              <h3 className="text-sm font-black text-slate-800 uppercase tracking-widest">Contas a Pagar</h3>
-              <p className="text-xs text-slate-500 mt-1">Alertas 3 dias antes do vencimento.</p>
+          <div className="flex items-center justify-between py-3 gap-3">
+            <div className="min-w-0">
+              <h3 className="text-xs font-black text-slate-800 uppercase tracking-wider">Contas a Pagar</h3>
+              <p className="text-[11px] text-slate-500">Alertas 3 dias antes do vencimento.</p>
             </div>
-            <label className="relative inline-flex items-center cursor-pointer">
+            <label className="relative inline-flex items-center cursor-pointer shrink-0">
               <input 
                 type="checkbox" 
                 className="sr-only peer" 
@@ -1892,90 +1842,82 @@ const SettingsTab: React.FC<Props> = ({
                   }
                 }}
               />
-              <div className="w-14 h-7 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-6 after:w-6 after:transition-all peer-checked:bg-blue-500"></div>
+              <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-500"></div>
             </label>
           </div>
 
-          <div className="h-px bg-slate-100 w-full"></div>
-
           {/* Contas a Receber */}
-          <div className="flex items-center justify-between">
-            <div>
-              <h3 className="text-sm font-black text-slate-800 uppercase tracking-widest">Contas a Receber</h3>
-              <p className="text-xs text-slate-500 mt-1">Alertas de pagamentos de clientes.</p>
+          <div className="flex items-center justify-between py-3 gap-3">
+            <div className="min-w-0">
+              <h3 className="text-xs font-black text-slate-800 uppercase tracking-wider">Contas a Receber</h3>
+              <p className="text-[11px] text-slate-500">Alertas de pagamentos de clientes.</p>
             </div>
-            <label className="relative inline-flex items-center cursor-pointer">
+            <label className="relative inline-flex items-center cursor-pointer shrink-0">
               <input 
                 type="checkbox" 
                 className="sr-only peer" 
                 checked={settings.enableReceivableNotifications || false}
                 onChange={(e) => updateSetting('enableReceivableNotifications', e.target.checked)}
               />
-              <div className="w-14 h-7 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-6 after:w-6 after:transition-all peer-checked:bg-blue-500"></div>
+              <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-500"></div>
             </label>
           </div>
 
-          <div className="h-px bg-slate-100 w-full"></div>
-
           {/* Estoque Baixo */}
-          <div className="flex items-center justify-between">
-            <div>
-              <h3 className="text-sm font-black text-slate-800 uppercase tracking-widest">Estoque Baixo</h3>
-              <p className="text-xs text-slate-500 mt-1">Avisar quando houver menos de 3 unidades.</p>
+          <div className="flex items-center justify-between py-3 gap-3">
+            <div className="min-w-0">
+              <h3 className="text-xs font-black text-slate-800 uppercase tracking-wider">Estoque Baixo</h3>
+              <p className="text-[11px] text-slate-500">Avisar quando houver menos de 3 unidades.</p>
             </div>
-            <label className="relative inline-flex items-center cursor-pointer">
+            <label className="relative inline-flex items-center cursor-pointer shrink-0">
               <input 
                 type="checkbox" 
                 className="sr-only peer" 
                 checked={settings.enableLowStockNotifications || false}
                 onChange={(e) => updateSetting('enableLowStockNotifications', e.target.checked)}
               />
-              <div className="w-14 h-7 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-6 after:w-6 after:transition-all peer-checked:bg-blue-500"></div>
+              <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-500"></div>
             </label>
           </div>
 
-          <div className="h-px bg-slate-100 w-full"></div>
-
           {/* Novas OS */}
-          <div className="flex items-center justify-between">
-            <div>
-              <h3 className="text-sm font-black text-slate-800 uppercase tracking-widest">Novas O.S.</h3>
-              <p className="text-xs text-slate-500 mt-1">Alertar quando colaboradores criarem O.S.</p>
+          <div className="flex items-center justify-between py-3 gap-3">
+            <div className="min-w-0">
+              <h3 className="text-xs font-black text-slate-800 uppercase tracking-wider">Novas O.S.</h3>
+              <p className="text-[11px] text-slate-500">Alertar quando colaboradores criarem O.S.</p>
             </div>
-            <label className="relative inline-flex items-center cursor-pointer">
+            <label className="relative inline-flex items-center cursor-pointer shrink-0">
               <input 
                 type="checkbox" 
                 className="sr-only peer" 
                 checked={settings.enableNewOSNotifications || false}
                 onChange={(e) => updateSetting('enableNewOSNotifications', e.target.checked)}
               />
-              <div className="w-14 h-7 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-6 after:w-6 after:transition-all peer-checked:bg-blue-500"></div>
+              <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-500"></div>
             </label>
           </div>
 
-          <div className="h-px bg-slate-100 w-full"></div>
-
           {/* Novas Vendas */}
-          <div className="flex items-center justify-between">
-            <div>
-              <h3 className="text-sm font-black text-slate-800 uppercase tracking-widest">Novas Vendas</h3>
-              <p className="text-xs text-slate-500 mt-1">Alertar quando colaboradores fizerem vendas.</p>
+          <div className="flex items-center justify-between py-3 gap-3">
+            <div className="min-w-0">
+              <h3 className="text-xs font-black text-slate-800 uppercase tracking-wider">Novas Vendas</h3>
+              <p className="text-[11px] text-slate-500">Alertar quando colaboradores fizerem vendas.</p>
             </div>
-            <label className="relative inline-flex items-center cursor-pointer">
+            <label className="relative inline-flex items-center cursor-pointer shrink-0">
               <input 
                 type="checkbox" 
                 className="sr-only peer" 
                 checked={settings.enableNewSaleNotifications || false}
                 onChange={(e) => updateSetting('enableNewSaleNotifications', e.target.checked)}
               />
-              <div className="w-14 h-7 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-6 after:w-6 after:transition-all peer-checked:bg-blue-500"></div>
+              <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-500"></div>
             </label>
           </div>
         </div>
 
-        <div className="bg-white rounded-[3rem] p-8 shadow-sm border border-slate-100 space-y-4">
-          <h3 className="text-sm font-black text-slate-800 uppercase tracking-widest">Teste de Sistema</h3>
-          <p className="text-xs text-slate-500">Clique no botão abaixo para verificar se as notificações estão funcionando corretamente no seu aparelho.</p>
+        <div className="bg-white rounded-2xl p-4 shadow-xs border border-slate-100 space-y-2.5">
+          <h3 className="text-xs font-black text-slate-800 uppercase tracking-wider">Teste de Sistema</h3>
+          <p className="text-[11px] text-slate-500">Verifique se as notificações estão funcionando corretamente no seu aparelho.</p>
           <button 
             onClick={() => {
               if (!('Notification' in window)) {
@@ -2005,7 +1947,7 @@ const SettingsTab: React.FC<Props> = ({
                 new Notification(title, options);
               }
             }}
-            className="w-full py-4 bg-blue-50 text-blue-600 rounded-2xl font-black uppercase text-[10px] tracking-widest hover:bg-blue-600 hover:text-white transition-all"
+            className="w-full py-3 bg-blue-50 text-blue-600 rounded-xl font-black uppercase text-[10px] tracking-widest hover:bg-blue-600 hover:text-white transition-all cursor-pointer"
           >
             Enviar Notificação de Teste
           </button>
@@ -2089,7 +2031,7 @@ const SettingsTab: React.FC<Props> = ({
   return (
     <div className="space-y-3 animate-in fade-in duration-300 relative pb-24 max-w-2xl mx-auto px-1 sm:px-3 text-xs">
       {saveMessage && (
-        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-[100] animate-in slide-in-from-top-4">
+        <div className="fixed top-[calc(3.5rem+env(safe-area-inset-top,0px))] left-1/2 -translate-x-1/2 z-[100] animate-in slide-in-from-top-4">
            <div className="bg-emerald-500 text-white px-4 py-2 rounded-full shadow-xl flex items-center gap-2 border border-white/20">
               <Check size={13} />
               <span className="text-[9px] font-black uppercase tracking-widest">{saveMessage}</span>
@@ -2553,7 +2495,7 @@ const SettingsTab: React.FC<Props> = ({
         <div className="py-2.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <Layout size={14} className="text-slate-400 shrink-0" />
-            <span className="text-[10px] font-black text-slate-700 uppercase tracking-wider">Itens / página</span>
+            <span className="text-[10px] font-black text-slate-700 uppercase tracking-wider">ItensSS / página</span>
           </div>
           <div className="flex items-center gap-1">
             {[8, 16, 32, 64].map(num => (
@@ -2589,9 +2531,25 @@ const SettingsTab: React.FC<Props> = ({
                     const res = await refreshAvailableUpdate(androidGithubRepo || undefined, androidGithubBranch || undefined);
                     if (res?.hasUpdate) {
                       const nova = res.remoteVersion && res.remoteVersion !== 'Nova' ? `v${res.remoteVersion}` : 'uma nova atualização';
-                      alert(`Atualização disponível: ${nova} (sua versão atual: v${APP_VERSION}). Clique em atualizar para baixar.`);
+                      if (isAndroidApk) {
+                        const cfg = readAndroidUpdateConfig();
+                        const repo = (cfg?.githubRepo || androidGithubRepo || '').trim();
+                        const branch = (cfg?.githubBranch || androidGithubBranch || 'desktop-dist').trim() || 'desktop-dist';
+                        if (repo && repo.includes('/') && confirm(`Atualização disponível: ${nova} (sua versão atual: v${APP_VERSION}). Deseja baixar e atualizar agora?`)) {
+                          runAndroidGithubUpdate(repo, branch, '');
+                        } else if (!repo || !repo.includes('/')) {
+                          setIsAndroidConfigOpen(true);
+                        }
+                      } else {
+                        alert(`Atualização disponível: ${nova} (sua versão atual: v${APP_VERSION}). Clique em atualizar para baixar.`);
+                      }
                     } else if (res?.ok) {
                       alert(`Você já está na versão mais recente (v${APP_VERSION}).`);
+                    } else {
+                      if (res?.needsConfig && isAndroidApk) {
+                        setIsAndroidConfigOpen(true);
+                      }
+                      alert('Não foi possível verificar atualizações: ' + (res?.error || 'tente novamente em instantes.'));
                     }
                   }}
                   className="text-[9px] font-bold text-blue-600 hover:underline disabled:opacity-50 cursor-pointer"
@@ -2663,18 +2621,33 @@ const SettingsTab: React.FC<Props> = ({
                 {androidGithubRepo ? `${androidGithubRepo} (${androidGithubBranch || 'desktop-dist'})` : 'Branch GitHub não configurada'}
                 {androidLastUpdate?.updatedAt ? ` • ${new Date(androidLastUpdate.updatedAt).toLocaleDateString('pt-BR')}` : ''}
               </span>
-              <button
-                type="button"
-                onClick={() => {
-                  readAndroidUpdateConfig();
-                  setAndroidGithubToken('');
-                  setIsAndroidConfigOpen(true);
-                }}
-                className="inline-flex items-center gap-1 font-black uppercase text-blue-600 hover:underline shrink-0 cursor-pointer"
-              >
-                <GitBranch size={11} />
-                Configurar
-              </button>
+              <div className="flex items-center gap-2.5 shrink-0">
+                {(androidBridge as any)?.clearLocalUpdateAndReload && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (confirm('Limpar o cache visual do APK e recarregar a versão mais recente do servidor? Seus dados não serão apagados.')) {
+                        (androidBridge as any).clearLocalUpdateAndReload();
+                      }
+                    }}
+                    className="font-bold text-slate-500 hover:text-slate-700 hover:underline cursor-pointer"
+                  >
+                    Limpar cache
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    readAndroidUpdateConfig();
+                    setAndroidGithubToken('');
+                    setIsAndroidConfigOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1 font-black uppercase text-blue-600 hover:underline cursor-pointer"
+                >
+                  <GitBranch size={11} />
+                  Configurar
+                </button>
+              </div>
             </div>
           )}
         </div>

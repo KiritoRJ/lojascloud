@@ -50,56 +50,108 @@ export async function checkAvailableUpdate(options?: {
     }
   }
 
-  // 2. Android APK (GitHub branch OTA bridge)
+  // 2. Android APK (GitHub branch OTA bridge + fallback direto via HTTPS CORS)
   const androidBridge = typeof window !== 'undefined' ? (window as any).AndroidBridge : null;
-  if (androidBridge?.checkGithubUpdate) {
-    return new Promise<UpdateCheckResult>((resolve) => {
-      let settled = false;
-      const timer = setTimeout(() => {
-        if (!settled) {
-          settled = true;
-          resolve({ ok: false, hasUpdate: false, currentVersion, error: 'Tempo esgotado ao verificar GitHub' });
-        }
-      }, 15000);
+  if (androidBridge) {
+    let cfgRepo = (options?.repo || '').trim();
+    let cfgBranch = (options?.branch || '').trim();
+    try {
+      if ((!cfgRepo || !cfgBranch) && androidBridge.getUpdateConfig) {
+        const parsed = JSON.parse(androidBridge.getUpdateConfig());
+        if (!cfgRepo && parsed?.githubRepo) cfgRepo = String(parsed.githubRepo).trim();
+        if (!cfgBranch && parsed?.githubBranch) cfgBranch = String(parsed.githubBranch).trim();
+      }
+    } catch {
+      // ignore
+    }
+    if (!cfgRepo) cfgRepo = 'KiritoRJ/lojascloud';
+    if (!cfgBranch) cfgBranch = 'desktop-dist';
 
-      (window as any).__onAndroidUpdateCheck = (res: any) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        try {
-          delete (window as any).__onAndroidUpdateCheck;
-        } catch {
-          (window as any).__onAndroidUpdateCheck = undefined;
-        }
-        resolve({
-          ok: Boolean(res?.ok),
-          hasUpdate: Boolean(res?.hasUpdate),
-          currentVersion,
-          remoteVersion: res?.remoteVersion || undefined,
-          remoteBuildId: res?.remoteBuildId || undefined,
-          remoteBuiltAt: res?.remoteBuiltAt || undefined,
-          source: res?.repo ? `${res.repo}@${res.branch || 'desktop-dist'}` : undefined,
-          needsConfig: Boolean(res?.needsConfig),
-          error: res?.error,
-        });
-      };
+    if (androidBridge.checkGithubUpdate) {
+      const bridgeRes = await new Promise<UpdateCheckResult>((resolve) => {
+        let settled = false;
+        const timer = setTimeout(() => {
+          if (!settled) {
+            settled = true;
+            resolve({ ok: false, hasUpdate: false, currentVersion, error: 'Tempo esgotado ao verificar GitHub' });
+          }
+        }, 12000);
 
-      try {
-        androidBridge.checkGithubUpdate(
-          options?.repo || '',
-          options?.branch || '',
-          '',
-          currentVersion,
-          currentBuildId
-        );
-      } catch (err: any) {
-        if (!settled) {
+        (window as any).__onAndroidUpdateCheck = (res: any) => {
+          if (settled) return;
           settled = true;
           clearTimeout(timer);
-          resolve({ ok: false, hasUpdate: false, currentVersion, error: err?.message });
+          try {
+            delete (window as any).__onAndroidUpdateCheck;
+          } catch {
+            (window as any).__onAndroidUpdateCheck = undefined;
+          }
+          resolve({
+            ok: Boolean(res?.ok),
+            hasUpdate: Boolean(res?.hasUpdate),
+            currentVersion,
+            remoteVersion: res?.remoteVersion || undefined,
+            remoteBuildId: res?.remoteBuildId || undefined,
+            remoteBuiltAt: res?.remoteBuiltAt || undefined,
+            source: res?.repo ? `${res.repo}@${res.branch || cfgBranch}` : `${cfgRepo}@${cfgBranch}`,
+            needsConfig: Boolean(res?.needsConfig),
+            error: res?.error,
+          });
+        };
+
+        try {
+          androidBridge.checkGithubUpdate(
+            cfgRepo,
+            cfgBranch,
+            '',
+            currentVersion,
+            currentBuildId
+          );
+        } catch (err: any) {
+          if (!settled) {
+            settled = true;
+            clearTimeout(timer);
+            resolve({ ok: false, hasUpdate: false, currentVersion, error: err?.message });
+          }
         }
+      });
+
+      if (bridgeRes.ok || bridgeRes.needsConfig) {
+        return bridgeRes;
       }
-    });
+    }
+
+    // Fallback via fetch direto para raw.githubusercontent.com (útil em APKs antigos sem checkGithubUpdate ou se o bridge falhar)
+    try {
+      const cleanRepo = cfgRepo
+        .replace(/^https?:\/\/(www\.)?github\.com\//i, '')
+        .replace(/\.git$/i, '')
+        .replace(/\/+$/, '');
+      const resp = await fetch(
+        `https://raw.githubusercontent.com/${cleanRepo}/${cfgBranch}/version.json?t=${Date.now()}`,
+        { cache: 'no-store' }
+      );
+      if (resp.ok) {
+        const data = await resp.json();
+        const remoteVersion = String(data?.version || '').trim();
+        const remoteBuildId = String(data?.buildId || '').trim();
+        const hasUpdate = Boolean(
+          (remoteVersion && remoteVersion !== currentVersion) ||
+          (remoteBuildId && currentBuildId && remoteBuildId !== currentBuildId)
+        );
+        return {
+          ok: true,
+          hasUpdate,
+          currentVersion,
+          remoteVersion: remoteVersion || undefined,
+          remoteBuildId: remoteBuildId || undefined,
+          remoteBuiltAt: data?.builtAt || undefined,
+          source: `${cleanRepo}@${cfgBranch}`,
+        };
+      }
+    } catch {
+      // prossegue para verificação web
+    }
   }
 
   // 3. Web / PWA

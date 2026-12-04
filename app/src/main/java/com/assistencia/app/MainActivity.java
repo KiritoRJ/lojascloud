@@ -24,6 +24,7 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
@@ -34,6 +35,9 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
+import androidx.webkit.ServiceWorkerClientCompat;
+import androidx.webkit.ServiceWorkerControllerCompat;
+import androidx.webkit.WebViewFeature;
 
 import org.json.JSONObject;
 
@@ -123,11 +127,47 @@ public class MainActivity extends AppCompatActivity {
         settings.setJavaScriptCanOpenWindowsAutomatically(true);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
 
-        // Se já existir atualização baixada do GitHub, evita cache HTTP preso no WebView
+        long apkInstallTime = getCurrentApkInstallTime();
+        long savedInstallTime = getUpdaterPrefs().getLong("apk_install_time", 0L);
+        if (apkInstallTime != 0L && apkInstallTime != savedInstallTime) {
+            getUpdaterPrefs().edit().putLong("apk_install_time", apkInstallTime).apply();
+            // Novo APK instalado (ex: via VS Code): limpa cache HTTP antigo e descarta OTA de instalação anterior
+            webView.clearCache(true);
+            if (hasLocalWebUpdate()) {
+                long updateApkTime = readLocalUpdateApkInstallTime();
+                if (updateApkTime != apkInstallTime) {
+                    deleteRecursive(getWebUpdateDir());
+                }
+            }
+        }
+
+        // Evita cache HTTP preso no WebView quando há atualização local ou em recarregamentos
         if (hasLocalWebUpdate()) {
             settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
+            webView.clearCache(true);
         } else {
             settings.setCacheMode(WebSettings.LOAD_DEFAULT);
+        }
+
+        // Intercepta também requisições de Service Workers antigos para que nunca sirvam layout antigo
+        try {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_BASIC_USAGE)) {
+                ServiceWorkerControllerCompat swController = ServiceWorkerControllerCompat.getInstance();
+                if (WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_CACHE_MODE)) {
+                    swController.getServiceWorkerWebSettings().setCacheMode(WebSettings.LOAD_NO_CACHE);
+                }
+                if (WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_SHOULD_INTERCEPT_REQUEST)) {
+                    swController.setServiceWorkerClient(new ServiceWorkerClientCompat() {
+                        @Nullable
+                        @Override
+                        public WebResourceResponse shouldInterceptRequest(@NonNull WebResourceRequest request) {
+                            return interceptLocalRequest(request);
+                        }
+                    });
+                }
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "ServiceWorkerControllerCompat indisponível", t);
         }
 
         // Ponte JavaScript para o App Nativo
@@ -155,86 +195,11 @@ public class MainActivity extends AppCompatActivity {
             @Nullable
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-                try {
-                    if (!hasLocalWebUpdate()) {
-                        return super.shouldInterceptRequest(view, request);
-                    }
-
-                    String method = request.getMethod();
-                    if (method != null && !method.equalsIgnoreCase("GET") && !method.equalsIgnoreCase("HEAD")) {
-                        return super.shouldInterceptRequest(view, request);
-                    }
-
-                    Uri reqUri = request.getUrl();
-                    String reqHost = reqUri.getHost();
-                    String baseHost = getEffectiveBaseUri().getHost();
-                    if (reqHost == null || baseHost == null || !reqHost.equalsIgnoreCase(baseHost)) {
-                        return super.shouldInterceptRequest(view, request);
-                    }
-
-                    String path = reqUri.getPath();
-                    if (path == null) path = "/";
-
-                    // Rotas /api/* continuam indo direto para o servidor remoto
-                    if (path.startsWith("/api/")) {
-                        return super.shouldInterceptRequest(view, request);
-                    }
-
-                    // Desativa Service Worker antigo para que o cache PWA nunca sobreponha os arquivos baixados do GitHub
-                    if (path.equals("/sw.js")) {
-                        String unregisterSw =
-                            "self.addEventListener('install', function() { self.skipWaiting(); });\n" +
-                            "self.addEventListener('activate', function(e) { e.waitUntil(self.registration.unregister()); });";
-                        Map<String, String> headers = noCacheHeaders();
-                        return new WebResourceResponse(
-                            "application/javascript",
-                            "UTF-8",
-                            200,
-                            "OK",
-                            headers,
-                            new ByteArrayInputStream(unregisterSw.getBytes(StandardCharsets.UTF_8))
-                        );
-                    }
-
-                    File updateDir = getWebUpdateDir();
-                    String rel = path.replaceAll("^/+", "");
-                    if (rel.contains("..")) {
-                        return super.shouldInterceptRequest(view, request);
-                    }
-                    if (rel.isEmpty()) {
-                        rel = "index.html";
-                    }
-
-                    File target = new File(updateDir, rel);
-                    if (!target.exists() || target.isDirectory()) {
-                        // Fallback SPA para rotas internas como /vendas, /acompanhamento/..., etc.
-                        if (!rel.contains(".")) {
-                            target = new File(updateDir, "index.html");
-                        } else {
-                            return super.shouldInterceptRequest(view, request);
-                        }
-                    }
-
-                    String canonicalDir = updateDir.getCanonicalPath();
-                    String canonicalTarget = target.getCanonicalPath();
-                    if (!canonicalTarget.startsWith(canonicalDir) || !target.exists()) {
-                        return super.shouldInterceptRequest(view, request);
-                    }
-
-                    String mime = guessMimeType(target.getName());
-                    Map<String, String> headers = noCacheHeaders();
-                    return new WebResourceResponse(
-                        mime,
-                        "UTF-8",
-                        200,
-                        "OK",
-                        headers,
-                        new FileInputStream(target)
-                    );
-                } catch (Exception e) {
-                    Log.e(TAG, "Erro ao servir arquivo local atualizado", e);
-                    return super.shouldInterceptRequest(view, request);
+                WebResourceResponse localResp = interceptLocalRequest(request);
+                if (localResp != null) {
+                    return localResp;
                 }
+                return super.shouldInterceptRequest(view, request);
             }
         });
 
@@ -376,12 +341,130 @@ public class MainActivity extends AppCompatActivity {
         return "application/octet-stream";
     }
 
+    private long getCurrentApkInstallTime() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).lastUpdateTime;
+        } catch (Exception e) {
+            return 0L;
+        }
+    }
+
+    private long readLocalUpdateApkInstallTime() {
+        File metaFile = new File(getWebUpdateDir(), "_update.json");
+        if (!metaFile.exists()) return 0L;
+        try (FileInputStream fis = new FileInputStream(metaFile);
+             ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
+            byte[] buf = new byte[1024];
+            int r;
+            while ((r = fis.read(buf)) != -1) baos.write(buf, 0, r);
+            JSONObject obj = new JSONObject(new String(baos.toByteArray(), StandardCharsets.UTF_8));
+            return obj.optLong("apkInstallTime", 0L);
+        } catch (Exception e) {
+            return 0L;
+        }
+    }
+
+    private boolean isTextMime(String mime) {
+        if (mime == null) return false;
+        return mime.startsWith("text/")
+            || mime.equals("application/javascript")
+            || mime.equals("application/json")
+            || mime.equals("image/svg+xml");
+    }
+
+    @Nullable
+    private WebResourceResponse interceptLocalRequest(WebResourceRequest request) {
+        try {
+            String method = request.getMethod();
+            if (method != null && !method.equalsIgnoreCase("GET") && !method.equalsIgnoreCase("HEAD")) {
+                return null;
+            }
+
+            Uri reqUri = request.getUrl();
+            String reqHost = reqUri.getHost();
+            String baseHost = getEffectiveBaseUri().getHost();
+            if (reqHost == null || baseHost == null || !reqHost.equalsIgnoreCase(baseHost)) {
+                return null;
+            }
+
+            String path = reqUri.getPath();
+            if (path == null) path = "/";
+
+            // Nunca permite que Service Worker PWA seja instalado dentro do APK (evita cache preso de layout antigo)
+            if (path.equals("/sw.js")) {
+                String unregisterSw =
+                    "self.addEventListener('install', function() { self.skipWaiting(); });\n" +
+                    "self.addEventListener('activate', function(e) {\n" +
+                    "  e.waitUntil(\n" +
+                    "    (self.caches ? caches.keys().then(function(ks){ return Promise.all(ks.map(function(k){ return caches.delete(k); })); }) : Promise.resolve())\n" +
+                    "      .then(function(){ return self.registration.unregister(); })\n" +
+                    "  );\n" +
+                    "});";
+                return new WebResourceResponse(
+                    "application/javascript",
+                    "UTF-8",
+                    200,
+                    "OK",
+                    noCacheHeaders(),
+                    new ByteArrayInputStream(unregisterSw.getBytes(StandardCharsets.UTF_8))
+                );
+            }
+
+            if (!hasLocalWebUpdate()) {
+                return null;
+            }
+
+            // Rotas /api/* continuam indo direto para o servidor remoto
+            if (path.startsWith("/api/")) {
+                return null;
+            }
+
+            File updateDir = getWebUpdateDir();
+            String rel = path.replaceAll("^/+", "");
+            if (rel.contains("..")) {
+                return null;
+            }
+            if (rel.isEmpty()) {
+                rel = "index.html";
+            }
+
+            File target = new File(updateDir, rel);
+            if (!target.exists() || target.isDirectory()) {
+                if (!rel.contains(".")) {
+                    target = new File(updateDir, "index.html");
+                } else {
+                    return null;
+                }
+            }
+
+            String canonicalDir = updateDir.getCanonicalPath();
+            String canonicalTarget = target.getCanonicalPath();
+            if (!canonicalTarget.startsWith(canonicalDir) || !target.exists()) {
+                return null;
+            }
+
+            String mime = guessMimeType(target.getName());
+            return new WebResourceResponse(
+                mime,
+                isTextMime(mime) ? "UTF-8" : null,
+                200,
+                "OK",
+                noCacheHeaders(),
+                new FileInputStream(target)
+            );
+        } catch (Exception e) {
+            Log.e(TAG, "Erro ao servir arquivo local atualizado", e);
+            return null;
+        }
+    }
+
     private byte[] downloadBytes(String urlStr, String token) throws IOException {
         HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
         conn.setConnectTimeout(20000);
         conn.setReadTimeout(60000);
         conn.setUseCaches(false);
-        conn.setRequestProperty("Cache-Control", "no-cache");
+        conn.setRequestProperty("Cache-Control", "no-cache, no-store, max-age=0");
+        conn.setRequestProperty("Pragma", "no-cache");
         conn.setRequestProperty("User-Agent", "LojasCloud-Android-APK");
         if (token != null && !token.isEmpty()) {
             conn.setRequestProperty("Authorization", "token " + token);
@@ -537,6 +620,44 @@ public class MainActivity extends AppCompatActivity {
         }
 
         @JavascriptInterface
+        public void reloadApp() {
+            runOnUiThread(() -> {
+                if (webView == null) return;
+                if (hasLocalWebUpdate()) {
+                    webView.getSettings().setCacheMode(WebSettings.LOAD_NO_CACHE);
+                }
+                webView.clearCache(true);
+                webView.clearHistory();
+                webView.loadUrl(getEffectiveBaseUrl());
+            });
+        }
+
+        @JavascriptInterface
+        public void clearLocalUpdateAndReload() {
+            updateExecutor.execute(() -> {
+                deleteRecursive(getWebUpdateDir());
+                runOnUiThread(() -> {
+                    if (webView == null) return;
+                    webView.getSettings().setCacheMode(WebSettings.LOAD_NO_CACHE);
+                    webView.clearCache(true);
+                    webView.clearHistory();
+                    String js =
+                        "(function(){" +
+                        "var jobs=[];" +
+                        "if('serviceWorker' in navigator && navigator.serviceWorker.getRegistrations){" +
+                        "  jobs.push(navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister();}));}).catch(function(){}));" +
+                        "}" +
+                        "if(window.caches && caches.keys){" +
+                        "  jobs.push(caches.keys().then(function(ks){return Promise.all(ks.map(function(k){return caches.delete(k);}));}).catch(function(){}));" +
+                        "}" +
+                        "Promise.all(jobs).then(function(){ window.location.replace('" + getEffectiveBaseUrl() + "'); }, function(){ window.location.reload(); });" +
+                        "})();";
+                    webView.evaluateJavascript(js, null);
+                });
+            });
+        }
+
+        @JavascriptInterface
         public void forceUpdateFromGithub(String repoInput, String branchInput, String tokenInput) {
             updateExecutor.execute(() -> {
                 JSONObject result = new JSONObject();
@@ -599,6 +720,19 @@ public class MainActivity extends AppCompatActivity {
                     while (mImp.find()) {
                         files.add(mImp.group(1));
                     }
+
+                    // Garante também qualquer JS/CSS referenciado diretamente no index.html
+                    try {
+                        byte[] idxPreviewBytes = downloadBytes(rawBase + "/index.html?t=" + System.currentTimeMillis(), token);
+                        String idxHtml = new String(idxPreviewBytes, StandardCharsets.UTF_8);
+                        Matcher mHtmlAsset = Pattern.compile("(?:src|href)\\s*=\\s*[\"'](/[^\"']+|assets/[^\"']+)[\"']").matcher(idxHtml);
+                        while (mHtmlAsset.find()) {
+                            String assetPath = mHtmlAsset.group(1).replaceAll("^/+", "");
+                            if (!assetPath.isEmpty() && !assetPath.startsWith("http") && !assetPath.startsWith("//")) {
+                                files.add(assetPath);
+                            }
+                        }
+                    } catch (Exception ignored) {}
 
                     Set<String> optional = new HashSet<>();
                     files.add("manifest.webmanifest");
@@ -673,6 +807,7 @@ public class MainActivity extends AppCompatActivity {
                     meta.put("branch", branch);
                     meta.put("source", rawBase);
                     meta.put("files", count);
+                    meta.put("apkInstallTime", getCurrentApkInstallTime());
                     meta.put("swHash", sha256Hex(swText.getBytes(StandardCharsets.UTF_8)));
                     if (remoteVersionMeta != null) {
                         meta.put("remoteVersion", remoteVersionMeta.optString("version", ""));

@@ -39,6 +39,7 @@ import {
   ConnectionStatusToast 
 } from './components/DatabaseOfflineAlert';
 import { TrialBanner } from './components/TrialBanner';
+import { checkAvailableUpdate, UpdateCheckResult } from './utils/appVersion';
 
 type Tab = 'os' | 'clientes' | 'estoque' | 'vendas' | 'fiscal' | 'financeiro' | 'config' | 'team' | 'ferramentas';
 
@@ -238,6 +239,21 @@ const App: React.FC = () => {
 
   const currentSegment = ((session?.enabledFeatures as any)?.businessSegment || settings?.businessSegment || 'assistencia_tecnica') as BusinessSegment;
   const segmentConfig = useMemo(() => getSegmentConfig(currentSegment), [currentSegment]);
+
+  const [pendingAppUpdate, setPendingAppUpdate] = useState<UpdateCheckResult | null>(null);
+
+  useEffect(() => {
+    if (!session?.isLoggedIn) return;
+    let cancelled = false;
+    checkAvailableUpdate()
+      .then((res) => {
+        if (!cancelled && res?.hasUpdate) {
+          setPendingAppUpdate(res);
+        }
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [session?.isLoggedIn]);
 
   useEffect(() => {
     if (session?.isLoggedIn && settings?.storeName) {
@@ -2119,6 +2135,11 @@ const App: React.FC = () => {
               >
                 <item.icon size={20} className="shrink-0" />
                 <span className="animate-in fade-in whitespace-nowrap">{item.label}</span>
+                {item.id === 'config' && pendingAppUpdate?.hasUpdate && (
+                  <span className="ml-1 px-1.5 py-0.5 rounded-full bg-emerald-500 text-white text-[8px] font-black uppercase tracking-wider shrink-0">
+                    Nova
+                  </span>
+                )}
                 {idx < 9 && (
                   <kbd className={`ml-auto font-mono text-[8.5px] px-1.5 py-0.5 rounded border ${
                     isActive
@@ -2584,6 +2605,11 @@ const App: React.FC = () => {
                   >
                     <item.icon size={17} className={isActive ? 'animate-pulse' : 'text-slate-400'} />
                     <span>{item.label}</span>
+                    {item.id === 'config' && pendingAppUpdate?.hasUpdate && (
+                      <span className="ml-auto px-1.5 py-0.5 rounded-full bg-emerald-500 text-white text-[8px] font-black uppercase tracking-wider">
+                        Nova
+                      </span>
+                    )}
                   </button>
                 );
               })}

@@ -1,6 +1,6 @@
 
 import React, { useState, useMemo, useEffect } from 'react';
-import { Image as ImageIcon, Camera, FileText, Palette, MoveHorizontal, MoreVertical, ArrowLeft, ArrowRight, Check, Layout, Pipette, X, AlertCircle, Users, Shield, ShieldAlert, UserPlus, Trash2, User as UserIcon, Loader2, Lock, MapPin, Phone, KeyRound, Briefcase, Smartphone, Download, Upload, LogOut, Bell, Package, DollarSign, Percent, Save, Edit2, ChevronRight, Sparkles, Zap, Plus, Store, Key, Building, CreditCard, GitBranch, RefreshCw } from 'lucide-react';
+import { Image as ImageIcon, Camera, FileText, Palette, MoveHorizontal, MoreVertical, ArrowLeft, ArrowRight, Check, Layout, Pipette, X, AlertCircle, Users, Shield, ShieldAlert, UserPlus, Trash2, User as UserIcon, Loader2, Lock, MapPin, Phone, KeyRound, Briefcase, Smartphone, Download, Upload, LogOut, Bell, Package, DollarSign, Percent, Save, Edit2, ChevronRight, ChevronDown, Sparkles, Zap, Plus, Store, Key, Building, CreditCard, GitBranch, RefreshCw } from 'lucide-react';
 import { AppSettings, User, ServiceOrder, Product, Sale, Transaction, Employee, Customer } from '../types';
 import { BRAZIL_STATES } from '../utils/taxProfiles';
 import { OnlineDB } from '../utils/api';
@@ -110,6 +110,7 @@ const SettingsTab: React.FC<Props> = ({
     return 'main';
   });
   const [showMenu, setShowMenu] = useState(false);
+  const [showFiscalDetails, setShowFiscalDetails] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
@@ -957,13 +958,13 @@ const SettingsTab: React.FC<Props> = ({
 
   if (view === 'suppliers' && isAdmin) {
     return (
-      <div className="space-y-6 animate-in slide-in-from-right-10 duration-500 pb-24 h-full">
-        <div className="flex items-center justify-between mb-8">
-          <div className="flex items-center gap-4 flex-wrap">
-            <button onClick={() => setView('main')} className="p-3 bg-white shadow-sm border border-slate-100 rounded-2xl text-slate-600 active:scale-90 transition-all">
-              <ArrowLeft size={24} />
+      <div className="space-y-4 animate-in slide-in-from-right-10 duration-300 pb-24 max-w-2xl mx-auto px-1 sm:px-3">
+        <div className="flex items-center justify-between gap-2 bg-white px-3.5 py-3 rounded-2xl border border-slate-100 shadow-xs">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button onClick={() => setView('main')} className="p-2 bg-slate-100 hover:bg-slate-200 rounded-xl text-slate-600 active:scale-90 transition-all cursor-pointer">
+              <ArrowLeft size={18} />
             </button>
-            <h2 className="text-2xl font-black text-slate-800 tracking-tight uppercase">Fornecedores de Peças</h2>
+            <h2 className="text-sm sm:text-base font-black text-slate-800 tracking-tight uppercase truncate">Fornecedores</h2>
           </div>
           <button 
             onClick={() => { 
@@ -971,22 +972,22 @@ const SettingsTab: React.FC<Props> = ({
               setSupplierFormData({ name: '', phone: '', email: '' }); 
               setIsSupplierModalOpen(true); 
             }} 
-            className="p-3 bg-slate-900 text-white rounded-2xl shadow-xl active:scale-90 transition-all flex items-center gap-2 text-xs font-black uppercase tracking-widest"
+            className="px-3 py-2 bg-slate-900 text-white rounded-xl shadow-sm active:scale-95 transition-all flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider shrink-0 cursor-pointer"
           >
-            Cadastrar Fornecedor
+            <Plus size={14} /> Novo
           </button>
         </div>
 
         {isLoaderSuppliers ? (
-          <div className="flex items-center justify-center py-20">
-            <Loader2 className="animate-spin text-slate-400" size={32} />
+          <div className="flex items-center justify-center py-14">
+            <Loader2 className="animate-spin text-slate-400" size={28} />
           </div>
         ) : suppliers.length > 0 ? (
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-2.5 sm:grid-cols-2">
             {suppliers.map(supplier => (
               <div 
                 key={supplier.id} 
-                className="bg-white p-5 rounded-[2rem] border border-slate-100 shadow-sm flex items-center justify-between gap-4"
+                className="bg-white p-3.5 rounded-2xl border border-slate-100 shadow-xs flex items-center justify-between gap-3"
               >
                 <div className="min-w-0">
                   <h3 className="font-bold text-slate-800 uppercase text-xs leading-tight">{supplier.name}</h3>
@@ -1144,41 +1145,41 @@ const SettingsTab: React.FC<Props> = ({
 
   if (view === 'users') {
     return (
-      <div className="space-y-6 animate-in slide-in-from-right-10 duration-500 pb-24 h-full">
-        <div className="flex items-center justify-between mb-8">
-          <div className="flex items-center gap-4">
-            <button onClick={() => setView('main')} className="p-3 bg-white shadow-sm border border-slate-100 rounded-2xl text-slate-600 active:scale-90 transition-all">
-              <ArrowLeft size={24} />
+      <div className="space-y-4 animate-in slide-in-from-right-10 duration-300 pb-24 max-w-2xl mx-auto px-1 sm:px-3">
+        <div className="flex items-center justify-between gap-2 bg-white px-3.5 py-3 rounded-2xl border border-slate-100 shadow-xs">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button onClick={() => setView('main')} className="p-2 bg-slate-100 hover:bg-slate-200 rounded-xl text-slate-600 active:scale-90 transition-all cursor-pointer">
+              <ArrowLeft size={18} />
             </button>
-            <h2 className="text-2xl font-black text-slate-800 tracking-tight uppercase">{isAdmin ? 'Equipe da Loja' : 'Trocar de Perfil'}</h2>
+            <h2 className="text-sm sm:text-base font-black text-slate-800 tracking-tight uppercase truncate">{isAdmin ? 'Equipe da Loja' : 'Trocar de Perfil'}</h2>
           </div>
           {isAdmin && (
-            <button onClick={openNewUserModal} className="p-3 bg-slate-900 text-white rounded-2xl shadow-xl active:scale-90 transition-all">
-              <UserPlus size={24} />
+            <button onClick={openNewUserModal} className="px-3 py-2 bg-slate-900 text-white rounded-xl shadow-sm active:scale-95 transition-all flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider shrink-0 cursor-pointer">
+              <UserPlus size={15} /> Novo
             </button>
           )}
         </div>
 
-        <div className="space-y-3">
+        <div className="space-y-2.5">
           {settings.users.map(user => {
             const emp = employees.find(e => e.userId === user.id);
             return (
               <div 
                 key={user.id} 
-                className={`p-5 rounded-[2.5rem] border transition-all relative flex items-center justify-between shadow-sm overflow-hidden ${user.id === currentUser.id ? 'bg-white border-blue-500 ring-4 ring-blue-50' : 'bg-[#f1f1f1] border-transparent hover:bg-white hover:border-blue-200'}`}
+                className={`p-3.5 rounded-2xl border transition-all relative flex items-center justify-between gap-3 shadow-xs overflow-hidden ${user.id === currentUser.id ? 'bg-white border-blue-500 ring-2 ring-blue-100' : 'bg-white border-slate-100 hover:border-blue-200'}`}
               >
-                <div className="flex items-center gap-5">
+                <div className="flex items-center gap-3 min-w-0">
                   <div className="relative shrink-0">
                     {user.photo ? (
-                      <img src={user.photo} className="w-14 h-14 rounded-3xl object-cover border-2 border-white shadow-sm" />
+                      <img src={user.photo} className="w-11 h-11 rounded-2xl object-cover border border-slate-100 shadow-xs" />
                     ) : (
-                      <div className="w-14 h-14 bg-slate-200 text-slate-400 rounded-3xl flex items-center justify-center border-2 border-white">
-                        <UserIcon size={24} />
+                      <div className="w-11 h-11 bg-slate-100 text-slate-400 rounded-2xl flex items-center justify-center border border-slate-100">
+                        <UserIcon size={20} />
                       </div>
                     )}
                     {user.role === 'admin' && (
-                      <div className="absolute -bottom-1 -right-1 bg-blue-600 text-white p-1 rounded-lg border-2 border-white shadow-sm">
-                        <Shield size={10} />
+                      <div className="absolute -bottom-1 -right-1 bg-blue-600 text-white p-0.5 rounded-md border border-white shadow-xs">
+                        <Shield size={9} />
                       </div>
                     )}
                   </div>
@@ -1580,46 +1581,46 @@ const SettingsTab: React.FC<Props> = ({
 
   if (view === 'backup' && isAdmin) {
     return (
-      <div className="space-y-6 animate-in slide-in-from-right-10 duration-500 pb-24 h-full">
-        <div className="flex items-center gap-4 mb-8">
-          <button onClick={() => setView('main')} className="p-3 bg-white shadow-sm border border-slate-100 rounded-2xl text-slate-600 active:scale-90 transition-all">
-            <ArrowLeft size={24} />
+      <div className="space-y-4 animate-in slide-in-from-right-10 duration-300 pb-24 max-w-2xl mx-auto px-1 sm:px-3">
+        <div className="flex items-center gap-2.5 bg-white px-3.5 py-3 rounded-2xl border border-slate-100 shadow-xs">
+          <button onClick={() => setView('main')} className="p-2 bg-slate-100 hover:bg-slate-200 rounded-xl text-slate-600 active:scale-90 transition-all cursor-pointer">
+            <ArrowLeft size={18} />
           </button>
-          <h2 className="text-2xl font-black text-slate-800 tracking-tight uppercase">Backup de Dados</h2>
+          <h2 className="text-sm sm:text-base font-black text-slate-800 tracking-tight uppercase">Backup de Dados</h2>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div className="bg-white p-8 rounded-[3rem] border border-slate-100 shadow-sm space-y-6 flex flex-col items-center text-center">
-            <div className="w-20 h-20 bg-blue-50 text-blue-600 rounded-[2rem] flex items-center justify-center shadow-inner">
-              <Download size={40} />
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="bg-white p-5 rounded-2xl border border-slate-100 shadow-xs space-y-4 flex flex-col items-center text-center">
+            <div className="w-14 h-14 bg-blue-50 text-blue-600 rounded-2xl flex items-center justify-center">
+              <Download size={28} />
             </div>
-            <div className="space-y-2">
-              <h3 className="font-black text-slate-800 uppercase text-sm">Exportar XML</h3>
-              <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest leading-tight">Gera um arquivo com todas as OS, Produtos, Vendas e Fotos.</p>
+            <div className="space-y-1">
+              <h3 className="font-black text-slate-800 uppercase text-xs">Exportar XML</h3>
+              <p className="text-[10px] text-slate-400 font-medium leading-tight">Gera um arquivo com todas as OS, Produtos, Vendas e Fotos.</p>
             </div>
             <button 
               onClick={exportToXML} 
               disabled={isExporting}
-              className="w-full py-5 bg-blue-600 text-white rounded-2xl font-black uppercase text-[10px] tracking-widest shadow-xl shadow-blue-500/20 active:scale-95 disabled:opacity-50 flex items-center justify-center gap-3"
+              className="w-full py-3.5 bg-blue-600 text-white rounded-xl font-black uppercase text-[10px] tracking-widest shadow-md active:scale-95 disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
             >
-              {isExporting ? <Loader2 className="animate-spin" size={18} /> : 'Baixar Backup XML'}
+              {isExporting ? <Loader2 className="animate-spin" size={16} /> : 'Baixar Backup XML'}
             </button>
           </div>
 
-          <div className="bg-white p-8 rounded-[3rem] border border-slate-100 shadow-sm space-y-6 flex flex-col items-center text-center">
-            <div className="w-20 h-20 bg-emerald-50 text-emerald-600 rounded-[2rem] flex items-center justify-center shadow-inner">
-              <Upload size={40} />
+          <div className="bg-white p-5 rounded-2xl border border-slate-100 shadow-xs space-y-4 flex flex-col items-center text-center">
+            <div className="w-14 h-14 bg-emerald-50 text-emerald-600 rounded-2xl flex items-center justify-center">
+              <Upload size={28} />
             </div>
-            <div className="space-y-2">
-              <h3 className="font-black text-slate-800 uppercase text-sm">Importar XML</h3>
-              <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest leading-tight">Restaura dados de um arquivo XML anterior para o sistema.</p>
+            <div className="space-y-1">
+              <h3 className="font-black text-slate-800 uppercase text-xs">Importar XML</h3>
+              <p className="text-[10px] text-slate-400 font-medium leading-tight">Restaura dados de um arquivo XML anterior para o sistema.</p>
             </div>
             <button 
               onClick={importFromXML} 
               disabled={isImporting}
-              className="w-full py-5 bg-emerald-600 text-white rounded-2xl font-black uppercase text-[10px] tracking-widest shadow-xl shadow-emerald-500/20 active:scale-95 disabled:opacity-50 flex items-center justify-center gap-3"
+              className="w-full py-3.5 bg-emerald-600 text-white rounded-xl font-black uppercase text-[10px] tracking-widest shadow-md active:scale-95 disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
             >
-              {isImporting ? <Loader2 className="animate-spin" size={18} /> : 'Selecionar Arquivo'}
+              {isImporting ? <Loader2 className="animate-spin" size={16} /> : 'Selecionar Arquivo'}
             </button>
           </div>
         </div>
@@ -1628,15 +1629,15 @@ const SettingsTab: React.FC<Props> = ({
   }
   if (view === 'subscription' && isAdmin) {
     return (
-      <div className="space-y-6 animate-in slide-in-from-right-10 duration-500 pb-24 h-full">
-        <div className="flex items-center gap-4 mb-8">
-          <button onClick={() => setView('main')} className="p-3 bg-white shadow-sm border border-slate-100 rounded-2xl text-slate-600 active:scale-90 transition-all">
-            <ArrowLeft size={24} />
+      <div className="space-y-4 animate-in slide-in-from-right-10 duration-300 pb-24 max-w-2xl mx-auto px-1 sm:px-3">
+        <div className="flex items-center gap-2.5 bg-white px-3.5 py-3 rounded-2xl border border-slate-100 shadow-xs">
+          <button onClick={() => setView('main')} className="p-2 bg-slate-100 hover:bg-slate-200 rounded-xl text-slate-600 active:scale-90 transition-all cursor-pointer">
+            <ArrowLeft size={18} />
           </button>
-          <h2 className="text-2xl font-black text-slate-800 tracking-tight uppercase">Plano e Limites</h2>
+          <h2 className="text-sm sm:text-base font-black text-slate-800 tracking-tight uppercase">Plano e Limites</h2>
         </div>
 
-        <div className="max-w-xl mx-auto space-y-6">
+        <div className="space-y-3">
           {/* PLANO ATUAL */}
           {subscriptionStatus && (
             <div className="bg-white rounded-[3rem] p-8 flex flex-col sm:flex-row items-center justify-between relative overflow-hidden border border-slate-100 shadow-sm gap-6">
@@ -1830,23 +1831,23 @@ const SettingsTab: React.FC<Props> = ({
 
   if (view === 'theme' && isAdmin) {
     return (
-      <div className="space-y-6 animate-in slide-in-from-right-10 duration-500">
-        <div className="flex items-center gap-4 mb-8">
-          <button onClick={() => setView('main')} className="p-3 bg-white shadow-sm border border-slate-100 rounded-2xl text-slate-600 active:scale-90 transition-all"><ArrowLeft size={24} /></button>
-          <h2 className="text-2xl font-black text-slate-800 tracking-tight uppercase">Cores do App</h2>
+      <div className="space-y-4 animate-in slide-in-from-right-10 duration-300 pb-24 max-w-2xl mx-auto px-1 sm:px-3">
+        <div className="flex items-center gap-2.5 bg-white px-3.5 py-3 rounded-2xl border border-slate-100 shadow-xs">
+          <button onClick={() => setView('main')} className="p-2 bg-slate-100 hover:bg-slate-200 rounded-xl text-slate-600 active:scale-90 transition-all cursor-pointer"><ArrowLeft size={18} /></button>
+          <h2 className="text-sm sm:text-base font-black text-slate-800 tracking-tight uppercase">Cores do App</h2>
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {[
             { label: 'Cor Principal (Botões)', key: 'themePrimary', icon: Palette },
             { label: 'Cor do Menu Lateral', key: 'themeSidebar', icon: Layout },
           ].map((item) => (
-            <div key={item.key} className="bg-white p-8 rounded-[2.5rem] border border-slate-100 shadow-sm space-y-4">
-              <p className="font-black text-slate-400 text-[10px] uppercase tracking-widest">{item.label}</p>
+            <div key={item.key} className="bg-white p-4 rounded-2xl border border-slate-100 shadow-xs space-y-3">
+              <p className="font-black text-slate-500 text-[10px] uppercase tracking-widest">{item.label}</p>
               <input 
                 type="color" 
                 value={(settings as any)[item.key] || '#000000'} 
                 onChange={(e) => updateSetting(item.key as any, e.target.value)}
-                className="w-full h-12 rounded-xl cursor-pointer bg-transparent border-0"
+                className="w-full h-11 rounded-xl cursor-pointer bg-transparent border-0"
               />
             </div>
           ))}
@@ -1856,12 +1857,12 @@ const SettingsTab: React.FC<Props> = ({
   }
   if (view === 'notifications' && isAdmin) {
     return (
-      <div className="space-y-6 animate-in slide-in-from-right-10 duration-500">
-        <div className="flex items-center gap-4 mb-8">
-          <button onClick={() => setView('main')} className="p-3 bg-white shadow-sm border border-slate-100 rounded-2xl text-slate-600 active:scale-90 transition-all"><ArrowLeft size={24} /></button>
-          <h2 className="text-2xl font-black text-slate-800 tracking-tight uppercase">Notificações</h2>
+      <div className="space-y-4 animate-in slide-in-from-right-10 duration-300 pb-24 max-w-2xl mx-auto px-1 sm:px-3">
+        <div className="flex items-center gap-2.5 bg-white px-3.5 py-3 rounded-2xl border border-slate-100 shadow-xs">
+          <button onClick={() => setView('main')} className="p-2 bg-slate-100 hover:bg-slate-200 rounded-xl text-slate-600 active:scale-90 transition-all cursor-pointer"><ArrowLeft size={18} /></button>
+          <h2 className="text-sm sm:text-base font-black text-slate-800 tracking-tight uppercase">Notificações</h2>
         </div>
-        <div className="bg-white rounded-[3rem] p-8 shadow-sm border border-slate-100 space-y-6">
+        <div className="bg-white rounded-2xl p-4 sm:p-6 shadow-xs border border-slate-100 space-y-4">
           {/* Contas a Pagar */}
           <div className="flex items-center justify-between">
             <div>
@@ -2015,17 +2016,17 @@ const SettingsTab: React.FC<Props> = ({
 
   if (view === 'print' && isAdmin) {
     return (
-      <div className="space-y-6 animate-in slide-in-from-right-10 duration-500">
-        <div className="flex items-center gap-4 mb-8">
-          <button onClick={() => setView('main')} className="p-3 bg-white shadow-sm border border-slate-100 rounded-2xl text-slate-600 active:scale-90 transition-all"><ArrowLeft size={24} /></button>
-          <h2 className="text-2xl font-black text-slate-800 tracking-tight uppercase">Garantia</h2>
+      <div className="space-y-4 animate-in slide-in-from-right-10 duration-300 pb-24 max-w-2xl mx-auto px-1 sm:px-3">
+        <div className="flex items-center gap-2.5 bg-white px-3.5 py-3 rounded-2xl border border-slate-100 shadow-xs">
+          <button onClick={() => setView('main')} className="p-2 bg-slate-100 hover:bg-slate-200 rounded-xl text-slate-600 active:scale-90 transition-all cursor-pointer"><ArrowLeft size={18} /></button>
+          <h2 className="text-sm sm:text-base font-black text-slate-800 tracking-tight uppercase">Garantia & Recibo</h2>
         </div>
-        <div className="bg-white rounded-[3rem] p-8 space-y-6 shadow-sm border border-slate-100">
-          <div className="space-y-3">
+        <div className="bg-white rounded-2xl p-4 sm:p-6 space-y-4 shadow-xs border border-slate-100">
+          <div className="space-y-2">
             <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Termo de Garantia Padrão</label>
-            <textarea value={settings.pdfWarrantyText} onChange={(e) => updateSetting('pdfWarrantyText', e.target.value)} rows={5} className="w-full px-6 py-5 bg-slate-50 border border-slate-100 rounded-3xl outline-none text-sm font-medium leading-relaxed" />
+            <textarea value={settings.pdfWarrantyText} onChange={(e) => updateSetting('pdfWarrantyText', e.target.value)} rows={5} className="w-full px-4 py-3 bg-slate-50 border border-slate-200/80 rounded-2xl outline-none text-xs font-medium leading-relaxed focus:bg-white focus:border-blue-400" />
           </div>
-          <button onClick={() => setView('main')} className="w-full py-5 bg-slate-900 text-white rounded-2xl font-black uppercase text-[10px] tracking-widest">Salvar</button>
+          <button onClick={() => setView('main')} className="w-full py-3.5 bg-slate-900 text-white rounded-xl font-black uppercase text-[10px] tracking-widest cursor-pointer active:scale-98">Salvar</button>
         </div>
       </div>
     );
@@ -2086,44 +2087,50 @@ const SettingsTab: React.FC<Props> = ({
   }
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-500 relative pb-28 max-w-4xl mx-auto px-2 sm:px-4">
+    <div className="space-y-3 animate-in fade-in duration-300 relative pb-24 max-w-2xl mx-auto px-1 sm:px-3 text-xs">
       {saveMessage && (
-        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-[100] animate-in slide-in-from-top-4">
-           <div className="bg-emerald-500 text-white px-6 py-3 rounded-full shadow-2xl flex items-center gap-3 border border-white/20">
-              <Check size={16} />
-              <span className="text-[10px] font-black uppercase tracking-widest">{saveMessage}</span>
+        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-[100] animate-in slide-in-from-top-4">
+           <div className="bg-emerald-500 text-white px-4 py-2 rounded-full shadow-xl flex items-center gap-2 border border-white/20">
+              <Check size={13} />
+              <span className="text-[9px] font-black uppercase tracking-widest">{saveMessage}</span>
            </div>
         </div>
       )}
 
-      {/* TOP HEADER & QUICK MENU */}
-      <div className="flex items-center justify-between bg-white/90 backdrop-blur-md p-4 sm:p-6 rounded-[2rem] border border-slate-100 shadow-xs">
-        <div>
-          <div className="flex items-center gap-2">
-            <h2 className="text-lg sm:text-xl font-black text-slate-800 tracking-tight uppercase">Central de Ajustes</h2>
-            <span className="text-[9px] font-black px-2 py-0.5 bg-blue-50 text-blue-600 rounded-full">v{APP_VERSION}</span>
+      {/* CABEÇALHO COMPACTO + SUBMENU */}
+      <div className="flex items-center justify-between bg-white/95 backdrop-blur-md px-3.5 py-3 rounded-2xl border border-slate-100 shadow-xs">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+            <Store size={16} />
           </div>
-          <p className="text-[11px] text-slate-400 font-medium">Gerencie sua empresa, equipe, fiscais e preferências do sistema</p>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <h2 className="text-sm sm:text-base font-black text-slate-800 tracking-tight uppercase truncate">Ajustes</h2>
+              <span className="text-[8px] font-black px-1.5 py-0.5 bg-blue-50 text-blue-600 rounded-full shrink-0">v{APP_VERSION}</span>
+            </div>
+            <p className="text-[10px] text-slate-400 font-medium truncate">Loja, módulos e sistema</p>
+          </div>
         </div>
-        <div className="flex items-center gap-2">
+
+        <div className="flex items-center gap-1.5 shrink-0">
           <ConnectionStatusTag />
           <div className="relative">
-            <button onClick={() => setShowMenu(!showMenu)} className="p-3 bg-slate-100 hover:bg-slate-200 rounded-2xl text-slate-600 shadow-xs active:scale-90 transition-all cursor-pointer flex items-center gap-1.5">
-              <MoreVertical size={20} />
-              <span className="hidden sm:inline text-[10px] font-black uppercase tracking-wider">Menu</span>
+            <button onClick={() => setShowMenu(!showMenu)} className="p-2 sm:px-3 sm:py-2 bg-slate-100 hover:bg-slate-200 rounded-xl text-slate-600 active:scale-95 transition-all cursor-pointer flex items-center gap-1">
+              <MoreVertical size={17} />
+              <span className="hidden sm:inline text-[9px] font-black uppercase tracking-wider">Menu</span>
             </button>
             {showMenu && (
               <>
                 <div className="fixed inset-0 z-40" onClick={() => setShowMenu(false)} />
-                <div className="absolute right-0 mt-2 w-72 bg-white border border-slate-100 rounded-2xl shadow-2xl z-50 py-2 overflow-hidden animate-in zoom-in-95 origin-top-right">
+                <div className="absolute right-0 mt-2 w-72 bg-white border border-slate-100 rounded-2xl shadow-2xl z-50 py-1.5 overflow-hidden animate-in zoom-in-95 origin-top-right max-h-[75vh] overflow-y-auto">
                   {onOpenInstallModal && !isActuallyInstalled && (
-                    <button onClick={() => { onOpenInstallModal(); setShowMenu(false); }} className="w-full flex items-center gap-3 px-5 py-3.5 text-[10px] font-black text-blue-600 hover:bg-blue-50 transition-colors uppercase tracking-widest text-left border-l-4 border-transparent cursor-pointer">
-                      <Smartphone size={16} /> Instalar Aplicativo
+                    <button onClick={() => { onOpenInstallModal(); setShowMenu(false); }} className="w-full flex items-center gap-3 px-4 py-3 text-[10px] font-black text-blue-600 hover:bg-blue-50 transition-colors uppercase tracking-widest text-left cursor-pointer">
+                      <Smartphone size={15} /> Instalar Aplicativo
                     </button>
                   )}
                   <button 
                     onClick={() => { setView('business_card'); setShowMenu(false); }} 
-                    className="w-full flex items-center justify-between px-5 py-3.5 text-[10px] font-black hover:bg-amber-50/70 transition-colors uppercase tracking-widest text-left border-l-4 border-transparent text-slate-800 cursor-pointer"
+                    className="w-full flex items-center justify-between px-4 py-3 text-[10px] font-black hover:bg-amber-50/70 transition-colors uppercase tracking-widest text-left text-slate-800 cursor-pointer"
                   >
                     <div className="flex items-center gap-3">
                       <CreditCard size={15} className="text-amber-500" />
@@ -2133,52 +2140,52 @@ const SettingsTab: React.FC<Props> = ({
                   </button>
                   {isAdmin && (
                     <>
-                      <button onClick={() => { setIsAICreditsModalOpen(true); setShowMenu(false); }} className="w-full flex items-center gap-3 px-5 py-3.5 text-[10px] font-black text-blue-600 hover:bg-blue-50 transition-colors uppercase tracking-widest text-left border-l-4 border-transparent cursor-pointer">
-                        <Sparkles size={16} className="text-blue-600 animate-pulse" /> Créditos de IA ({aiCredits})
+                      <button onClick={() => { setIsAICreditsModalOpen(true); setShowMenu(false); }} className="w-full flex items-center gap-3 px-4 py-3 text-[10px] font-black text-blue-600 hover:bg-blue-50 transition-colors uppercase tracking-widest text-left cursor-pointer">
+                        <Sparkles size={15} className="text-blue-600 animate-pulse" /> Créditos de IA ({aiCredits})
                       </button>
                       {isFiscalModeActive && (
                         <>
-                          <button onClick={() => { setView('nfce'); setShowMenu(false); }} className="w-full flex items-center gap-3 px-5 py-3.5 text-[10px] font-black text-slate-600 hover:bg-slate-50 transition-colors uppercase tracking-widest text-left border-l-4 border-transparent cursor-pointer">
-                            <Package size={16} className="text-emerald-600" /> Módulo NFC-e / NF-e Vendas
+                          <button onClick={() => { setView('nfce'); setShowMenu(false); }} className="w-full flex items-center gap-3 px-4 py-3 text-[10px] font-black text-slate-600 hover:bg-slate-50 transition-colors uppercase tracking-widest text-left cursor-pointer">
+                            <Package size={15} className="text-emerald-600" /> Módulo NFC-e / NF-e Vendas
                           </button>
-                          <button onClick={() => { setView('nfse'); setShowMenu(false); }} className="w-full flex items-center gap-3 px-5 py-3.5 text-[10px] font-black text-slate-600 hover:bg-slate-50 transition-colors uppercase tracking-widest text-left border-l-4 border-transparent cursor-pointer">
-                            <FileText size={16} className="text-blue-600" /> Módulo NFS-e Serviços
+                          <button onClick={() => { setView('nfse'); setShowMenu(false); }} className="w-full flex items-center gap-3 px-4 py-3 text-[10px] font-black text-slate-600 hover:bg-slate-50 transition-colors uppercase tracking-widest text-left cursor-pointer">
+                            <FileText size={15} className="text-blue-600" /> Módulo NFS-e Serviços
                           </button>
                         </>
                       )}
-                      <button onClick={() => { setView('subscription'); setShowMenu(false); }} className="w-full flex items-center gap-3 px-5 py-3.5 text-[10px] font-black text-slate-600 hover:bg-slate-50 transition-colors uppercase tracking-widest text-left border-l-4 border-transparent cursor-pointer">
-                        <Shield size={16} /> Plano e Limites
+                      <button onClick={() => { setView('subscription'); setShowMenu(false); }} className="w-full flex items-center gap-3 px-4 py-3 text-[10px] font-black text-slate-600 hover:bg-slate-50 transition-colors uppercase tracking-widest text-left cursor-pointer">
+                        <Shield size={15} /> Plano e Limites
                       </button>
-                      <button onClick={() => { setView('theme'); setShowMenu(false); }} className="w-full flex items-center gap-3 px-5 py-3.5 text-[10px] font-black text-slate-600 hover:bg-slate-50 transition-colors uppercase tracking-widest text-left border-l-4 border-transparent cursor-pointer">
-                        <Palette size={16} /> Aparência Global
+                      <button onClick={() => { setView('theme'); setShowMenu(false); }} className="w-full flex items-center gap-3 px-4 py-3 text-[10px] font-black text-slate-600 hover:bg-slate-50 transition-colors uppercase tracking-widest text-left cursor-pointer">
+                        <Palette size={15} /> Aparência Global
                       </button>
-                      <button onClick={() => { setView('print'); setShowMenu(false); }} className="w-full flex items-center gap-3 px-5 py-3.5 text-[10px] font-black text-slate-600 hover:bg-slate-50 transition-colors uppercase tracking-widest text-left border-l-4 border-transparent cursor-pointer">
-                        <FileText size={16} /> Dados do Recibo
+                      <button onClick={() => { setView('print'); setShowMenu(false); }} className="w-full flex items-center gap-3 px-4 py-3 text-[10px] font-black text-slate-600 hover:bg-slate-50 transition-colors uppercase tracking-widest text-left cursor-pointer">
+                        <FileText size={15} /> Dados do Recibo
                       </button>
-                      <button onClick={() => { setView('notifications'); setShowMenu(false); }} className="w-full flex items-center gap-3 px-5 py-3.5 text-[10px] font-black text-slate-600 hover:bg-slate-50 transition-colors uppercase tracking-widest text-left border-l-4 border-transparent cursor-pointer">
-                        <Bell size={16} /> Notificações
+                      <button onClick={() => { setView('notifications'); setShowMenu(false); }} className="w-full flex items-center gap-3 px-4 py-3 text-[10px] font-black text-slate-600 hover:bg-slate-50 transition-colors uppercase tracking-widest text-left cursor-pointer">
+                        <Bell size={15} /> Notificações
                       </button>
-                      <button onClick={() => { setView('catalog'); setShowMenu(false); }} className="w-full flex items-center gap-3 px-5 py-3.5 text-[10px] font-black text-slate-600 hover:bg-slate-50 transition-colors uppercase tracking-widest text-left border-l-4 border-transparent cursor-pointer">
-                        <Briefcase size={16} /> Catálogo Online
+                      <button onClick={() => { setView('catalog'); setShowMenu(false); }} className="w-full flex items-center gap-3 px-4 py-3 text-[10px] font-black text-slate-600 hover:bg-slate-50 transition-colors uppercase tracking-widest text-left cursor-pointer">
+                        <Briefcase size={15} /> Catálogo Online
                       </button>
-                      <button onClick={() => { setView('suppliers'); setShowMenu(false); }} className="w-full flex items-center gap-3 px-5 py-3.5 text-[10px] font-black text-slate-600 hover:bg-slate-50 transition-colors uppercase tracking-widest text-left border-l-4 border-transparent cursor-pointer">
-                        <Package size={16} /> Fornecedores de Peças
+                      <button onClick={() => { setView('suppliers'); setShowMenu(false); }} className="w-full flex items-center gap-3 px-4 py-3 text-[10px] font-black text-slate-600 hover:bg-slate-50 transition-colors uppercase tracking-widest text-left cursor-pointer">
+                        <Package size={15} /> Fornecedores de Peças
                       </button>
                       {enabledFeatures?.xmlExportImport !== false && (
-                        <button onClick={() => { setView('backup'); setShowMenu(false); }} className="w-full flex items-center gap-3 px-5 py-3.5 text-[10px] font-black text-slate-600 hover:bg-slate-50 transition-colors uppercase tracking-widest text-left border-l-4 border-transparent cursor-pointer">
-                          <Download size={16} /> Backup e Importação
+                        <button onClick={() => { setView('backup'); setShowMenu(false); }} className="w-full flex items-center gap-3 px-4 py-3 text-[10px] font-black text-slate-600 hover:bg-slate-50 transition-colors uppercase tracking-widest text-left cursor-pointer">
+                          <Download size={15} /> Backup e Importação
                         </button>
                       )}
                     </>
                   )}
                   {enabledFeatures?.profiles !== false && (
-                    <button onClick={() => { setView('users'); setShowMenu(false); }} className="w-full flex items-center gap-3 px-5 py-3.5 text-[10px] font-black text-slate-600 hover:bg-slate-50 transition-colors uppercase tracking-widest text-left border-l-4 border-transparent cursor-pointer">
-                      <Users size={16} /> {isAdmin ? 'Gestão de Equipe' : 'Trocar de Perfil'}
+                    <button onClick={() => { setView('users'); setShowMenu(false); }} className="w-full flex items-center gap-3 px-4 py-3 text-[10px] font-black text-slate-600 hover:bg-slate-50 transition-colors uppercase tracking-widest text-left cursor-pointer">
+                      <Users size={15} /> {isAdmin ? 'Gestão de Equipe' : 'Trocar de Perfil'}
                     </button>
                   )}
                   {onLogout && (
-                    <button onClick={() => { onLogout(); setShowMenu(false); }} className="w-full flex items-center gap-3 px-5 py-3.5 text-[10px] font-black text-red-600 hover:bg-red-50 transition-colors uppercase tracking-widest text-left border-l-4 border-transparent cursor-pointer">
-                      <LogOut size={16} /> Sair
+                    <button onClick={() => { onLogout(); setShowMenu(false); }} className="w-full flex items-center gap-3 px-4 py-3 text-[10px] font-black text-red-600 hover:bg-red-50 transition-colors uppercase tracking-widest text-left cursor-pointer">
+                      <LogOut size={15} /> Sair
                     </button>
                   )}
                 </div>
@@ -2188,412 +2195,501 @@ const SettingsTab: React.FC<Props> = ({
         </div>
       </div>
 
-      <div className="max-w-xl mx-auto space-y-4">
-        {/* MÓDULOS FISCAIS (Apenas se o Modo Fiscal estiver ativado para a loja) */}
-        {isAdmin && isFiscalModeActive && (
-          <div className="space-y-3">
-            {/* NFC-e / NF-e VENDAS DE PRODUTOS */}
-            <button
-              type="button"
-              onClick={() => setView('nfce')}
-              className="w-full p-4 bg-gradient-to-r from-emerald-950 via-slate-900 to-emerald-950 hover:from-emerald-900 hover:to-slate-800 text-white rounded-[2rem] text-left transition-all active:scale-98 flex items-center gap-3.5 shadow-md shadow-emerald-950/20 cursor-pointer group border border-emerald-800/40"
-            >
-              <div className="w-11 h-11 bg-white/10 backdrop-blur-xs text-emerald-400 rounded-2xl flex items-center justify-center shadow-inner group-hover:scale-105 transition-transform shrink-0 border border-white/10">
-                <Package size={20} />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <p className="text-[9px] font-black text-emerald-300 uppercase tracking-widest">SEFAZ • Balcão & Produtos</p>
-                  <span className="text-[8px] font-black bg-emerald-500/20 text-emerald-300 px-2 py-0.2 rounded-full border border-emerald-400/30 uppercase">
-                    Modelo 65 (NFC-e) & 55 (NF-e)
-                  </span>
-                </div>
-                <p className="text-xs font-black text-white uppercase tracking-tight truncate">Módulo NFC-e & NF-e de Vendas</p>
-                <p className="text-[10px] text-slate-300 truncate">Emissão com CSC, DANFE com QR Code, cancelamentos e solução de rejeições SEFAZ</p>
-              </div>
-              <ChevronRight size={16} className="text-white/80 shrink-0" />
-            </button>
-
-            {/* NFS-E SERVIÇOS */}
-            <button
-              type="button"
-              onClick={() => setView('nfse')}
-              className="w-full p-4 bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 hover:from-slate-800 hover:to-indigo-900 text-white rounded-[2rem] text-left transition-all active:scale-98 flex items-center gap-3.5 shadow-md shadow-indigo-950/20 cursor-pointer group border border-indigo-900/30"
-            >
-              <div className="w-11 h-11 bg-white/10 backdrop-blur-xs text-blue-400 rounded-2xl flex items-center justify-center shadow-inner group-hover:scale-105 transition-transform shrink-0 border border-white/10">
-                <FileText size={20} />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <p className="text-[9px] font-black text-blue-300 uppercase tracking-widest">Emissão & Transmissão</p>
-                  <span className="text-[8px] font-black bg-emerald-500/20 text-emerald-300 px-2 py-0.2 rounded-full border border-emerald-400/30 uppercase">
-                    Certificado A1 & Padrão Nacional
-                  </span>
-                </div>
-                <p className="text-xs font-black text-white uppercase tracking-tight truncate">Módulo NFS-e & Serviços (O.S.)</p>
-                <p className="text-[10px] text-slate-300 truncate">Emita notas de serviço, configure APIs e resolva erros de prefeituras</p>
-              </div>
-              <ChevronRight size={16} className="text-white/80 shrink-0" />
-            </button>
-          </div>
-        )}
-
-        {/* INSTALAR APP (Banner de Destaque - Apenas se ainda não estiver instalado) */}
-        {!isActuallyInstalled && (
-          <div>
-            <button
-              type="button"
-              onClick={onOpenInstallModal || onInstallApp}
-              className="w-full p-4 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-[2rem] text-left transition-all active:scale-98 flex items-center gap-3 shadow-md shadow-blue-500/20 cursor-pointer group"
-            >
-              <div className="w-11 h-11 bg-white/20 backdrop-blur-xs text-white rounded-2xl flex items-center justify-center shadow-inner group-hover:scale-105 transition-transform shrink-0">
-                <Smartphone size={20} />
-              </div>
-              <div className="min-w-0 flex-1">
-                <p className="text-[9px] font-black text-blue-100 uppercase tracking-widest">Aplicativo Oficial</p>
-                <p className="text-xs font-black text-white uppercase tracking-tight truncate">Instalar no Aparelho</p>
-                <p className="text-[10px] text-blue-100 truncate">Android, iPhone e Computador</p>
-              </div>
-              <ChevronRight size={16} className="text-white/80 shrink-0" />
-            </button>
-          </div>
-        )}
-
-        {/* ALERTA AMIGÁVEL SE O PERFIL ESTIVER INCOMPLETO */}
-        {(!settings.storePhone || !settings.storeName || settings.storeName === 'Minha Loja') && (
-          <div className="p-4 bg-blue-50/80 border border-blue-200 rounded-[2rem] flex items-center gap-3.5 animate-in slide-in-from-top-2">
-            <div className="w-9 h-9 bg-blue-600 text-white rounded-xl flex items-center justify-center shrink-0 shadow-sm">
-              <Sparkles size={18} />
-            </div>
-            <div className="flex-1 min-w-0 text-xs text-slate-700">
-              <span className="font-black text-blue-900 block uppercase text-[10px] tracking-wider">Complete os dados da sua Loja</span>
-              <span className="text-[11px] text-slate-600">Preencha seu <strong>WhatsApp</strong> abaixo para enviar orçamentos e comprovantes para seus clientes.</span>
-            </div>
-          </div>
-        )}
-
-        {/* DADOS DA LOJA */}
-        <div id="tour-store-profile" className="bg-white rounded-[2rem] border border-slate-100 p-6 shadow-sm space-y-6">
-           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div className="flex items-center gap-2">
-                <div className="w-7 h-7 bg-blue-50 text-blue-600 rounded-lg flex items-center justify-center">
-                  <Store size={15} />
-                </div>
-                <div>
-                  <h3 className="text-xs font-black text-slate-800 uppercase tracking-wider">Perfil & Identidade da Loja</h3>
-                  <p className="text-[10px] text-slate-400 font-medium">Dados cadastrais da empresa e sincronização com emissão fiscal</p>
-                </div>
-              </div>
-              <span className="text-[9px] font-black px-2.5 py-1 bg-emerald-50 text-emerald-700 rounded-full uppercase tracking-wider">
-                Salva Automaticamente
-              </span>
-           </div>
-
-           {/* LOGO E NOME FANTASIA */}
-           <div className="flex items-center gap-4">
-              <div className="relative group shrink-0">
-                <div className="w-16 h-16 bg-slate-50 rounded-2xl border border-slate-100 flex items-center justify-center overflow-hidden">
-                  {isCompressing ? <Loader2 className="animate-spin text-blue-500" size={20} /> : settings.logoUrl ? <img src={settings.logoUrl} className="w-full h-full object-cover" /> : <ImageIcon size={24} className="text-slate-300" />}
-                </div>
-                {isAdmin && (
-                  <button onClick={triggerUpload} className="absolute -bottom-2 -right-2 bg-blue-600 text-white p-2 rounded-xl shadow-lg active:scale-90 transition-all cursor-pointer" title="Alterar Foto/Logo">
-                    <Camera size={14} />
-                  </button>
-                )}
-              </div>
-              <div className="flex-1 min-w-0 space-y-1">
-                 <label className="text-[9px] font-black text-slate-500 uppercase tracking-widest block">
-                   Nome Fantasia (Marca da Loja) *
-                 </label>
-                 <input 
-                   readOnly={!isAdmin} 
-                   type="text" 
-                   value={settings.storeTradeName ?? settings.storeName ?? 'Minha Loja'} 
-                   onChange={(e) => updateMultipleSettings({ storeTradeName: e.target.value, storeName: e.target.value })} 
-                   className={`w-full bg-slate-50 border border-slate-200 px-3.5 py-2.5 rounded-xl font-black text-sm text-slate-800 outline-none focus:border-blue-500 focus:bg-white transition-all ${isAdmin ? 'placeholder:text-slate-300' : ''}`} 
-                   placeholder="Minha Loja" 
-                 />
-                 <p className="text-[9px] text-slate-400">Nome exibido no topo do sistema, cabeçalhos de comprovantes e catálogo.</p>
-              </div>
-           </div>
-
-           {/* DADOS FISCAIS E CADASTRAIS (RAZÃO SOCIAL, CNPJ, IE, CIDADE/UF) */}
-           <div className="pt-2 border-t border-slate-100 space-y-4">
-              <div className="flex items-center gap-2">
-                <Building size={14} className="text-indigo-600" />
-                <span className="text-[10px] font-black uppercase tracking-wider text-slate-700">
-                  Dados Fiscais & Jurídicos da Empresa (DANFE & SEFAZ)
-                </span>
-              </div>
-
-              {/* RAZÃO SOCIAL */}
-              <div className="space-y-1">
-                 <label className="text-[9px] font-black text-slate-500 uppercase tracking-widest flex items-center gap-1.5">
-                   <Building size={11} className="text-indigo-500" /> Razão Social (Nome Empresarial Oficial)
-                 </label>
-                 <input 
-                   readOnly={!isAdmin} 
-                   type="text" 
-                   value={settings.storeCorporateName || ''} 
-                   onChange={(e) => updateSetting('storeCorporateName', e.target.value)} 
-                   className="w-full px-4 py-3 bg-slate-50 rounded-xl text-xs font-bold text-slate-700 outline-none focus:ring-2 focus:ring-blue-500/20 focus:bg-white border border-transparent focus:border-blue-300 transition-all uppercase placeholder:normal-case" 
-                   placeholder="Ex: Silva & Santos Serviços e Comércio de Informática LTDA" 
-                 />
-                 <p className="text-[9px] text-slate-400">Nome jurídico oficial registrado na Receita Federal. Aparece em destaque no cabeçalho da DANFE e notas fiscais.</p>
-              </div>
-
-              {/* CNPJ E INSCRIÇÃO ESTADUAL */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-1">
-                   <label className="text-[9px] font-black text-slate-500 uppercase tracking-widest flex items-center gap-1.5">
-                     <FileText size={11} className="text-blue-500" /> CNPJ da Empresa
-                   </label>
-                   <input 
-                     readOnly={!isAdmin} 
-                     type="text" 
-                     value={settings.storeCnpj || ''} 
-                     onChange={(e) => updateSetting('storeCnpj', e.target.value)} 
-                     className="w-full px-4 py-3 bg-slate-50 rounded-xl text-xs font-bold font-mono text-slate-700 outline-none focus:ring-2 focus:ring-blue-500/20 focus:bg-white border border-transparent focus:border-blue-300 transition-all" 
-                     placeholder="00.000.000/0000-00" 
-                   />
-                </div>
-                <div className="space-y-1">
-                   <label className="text-[9px] font-black text-slate-500 uppercase tracking-widest flex items-center gap-1.5">
-                     <FileText size={11} className="text-blue-500" /> Inscrição Estadual (IE)
-                   </label>
-                   <input 
-                     readOnly={!isAdmin} 
-                     type="text" 
-                     value={settings.storeStateRegistration || ''} 
-                     onChange={(e) => updateSetting('storeStateRegistration', e.target.value)} 
-                     className="w-full px-4 py-3 bg-slate-50 rounded-xl text-xs font-bold text-slate-700 outline-none focus:ring-2 focus:ring-blue-500/20 focus:bg-white border border-transparent focus:border-blue-300 transition-all uppercase placeholder:normal-case" 
-                     placeholder="Inscrição Estadual ou ISENTO" 
-                   />
-                </div>
-              </div>
-
-              {/* CIDADE E ESTADO / UF */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div className="sm:col-span-2 space-y-1">
-                   <label className="text-[9px] font-black text-slate-500 uppercase tracking-widest flex items-center gap-1.5">
-                     <MapPin size={11} className="text-amber-500" /> Cidade
-                   </label>
-                   <input 
-                     readOnly={!isAdmin} 
-                     type="text" 
-                     value={settings.storeCity || ''} 
-                     onChange={(e) => updateSetting('storeCity', e.target.value)} 
-                     className="w-full px-4 py-3 bg-slate-50 rounded-xl text-xs font-bold text-slate-700 outline-none focus:ring-2 focus:ring-blue-500/20 focus:bg-white border border-transparent focus:border-blue-300 transition-all" 
-                     placeholder="Ex: São Paulo" 
-                   />
-                </div>
-                <div className="space-y-1">
-                   <label className="text-[9px] font-black text-slate-500 uppercase tracking-widest flex items-center gap-1.5">
-                     <MapPin size={11} className="text-amber-500" /> UF / Estado
-                   </label>
-                   <select 
-                     disabled={!isAdmin} 
-                     value={settings.storeState ? settings.storeState.toUpperCase() : 'SP'} 
-                     onChange={(e) => updateSetting('storeState', e.target.value)} 
-                     className="w-full px-4 py-3 bg-slate-50 rounded-xl text-xs font-bold text-slate-700 outline-none focus:ring-2 focus:ring-blue-500/20 focus:bg-white border border-transparent focus:border-blue-300 transition-all cursor-pointer"
-                   >
-                     {BRAZIL_STATES.map(s => (
-                       <option key={s.uf} value={s.uf}>
-                         {s.uf} - {s.name}
-                       </option>
-                     ))}
-                   </select>
-                </div>
-              </div>
-
-              {/* ENDEREÇO COMPLETO */}
-              <div className="space-y-1">
-                 <label className="text-[9px] font-black text-slate-500 uppercase tracking-widest flex items-center gap-1.5">
-                   <MapPin size={11} className="text-slate-400" /> Endereço da Loja (Rua, Número, Bairro)
-                 </label>
-                 <input 
-                   readOnly={!isAdmin} 
-                   type="text" 
-                   value={settings.storeAddress || ''} 
-                   onChange={(e) => updateSetting('storeAddress', e.target.value)} 
-                   className="w-full px-4 py-3 bg-slate-50 rounded-xl text-xs font-bold text-slate-700 outline-none focus:ring-2 focus:ring-blue-500/20 focus:bg-white border border-transparent focus:border-blue-300 transition-all" 
-                   placeholder="Ex: Av. Principal, 1234, Centro" 
-                 />
-              </div>
-
-              {/* TELEFONE / WHATSAPP */}
-              <div className="space-y-1">
-                 <label className="text-[9px] font-black text-slate-500 uppercase tracking-widest flex items-center gap-1.5">
-                   <Phone size={11} className="text-emerald-500"/> Telefone / WhatsApp da Loja *
-                 </label>
-                 <input 
-                   readOnly={!isAdmin} 
-                   type="text" 
-                   value={settings.storePhone || ''} 
-                   onChange={(e) => updateSetting('storePhone', e.target.value)} 
-                   className="w-full px-4 py-3 bg-slate-50 rounded-xl text-xs font-bold text-slate-700 outline-none focus:ring-2 focus:ring-blue-500/20 focus:bg-white border border-transparent focus:border-blue-300 transition-all" 
-                   placeholder="(00) 00000-0000" 
-                 />
-                 <p className="text-[9px] text-slate-400">Usado no envio automático de mensagens e recibos no WhatsApp dos seus clientes.</p>
-              </div>
-
-               {/* NOTA DE SINCRONIZAÇÃO */}
-               <div className="p-3 bg-emerald-50/70 border border-emerald-200/80 rounded-2xl flex items-center gap-2.5">
-                 <Check size={14} className="text-emerald-600 shrink-0" />
-                 <p className="text-[10px] text-emerald-800 font-bold leading-tight">
-                   Todas as alterações em Razão Social, Nome Fantasia, CNPJ, IE e Cidade/UF são sincronizadas automaticamente com as emissões fiscais NFC-e/NF-e e o layout de impressão da DANFE.
-                 </p>
-               </div>
-            </div>
-         </div>
-
-        {/* OUTRAS CONFIGURAÇÕES */}
-        <div className="grid grid-cols-2 gap-3">
-           <div className="bg-white p-4 rounded-[2rem] border border-slate-100 shadow-sm space-y-3">
-              <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1.5"><Layout size={12}/> Paginação</label>
-              <div className="grid grid-cols-2 gap-2">
-                {[8, 16, 32, 64].map(num => (
-                  <button 
-                    key={num}
-                    onClick={() => updateSetting('itemsPerPage', num as any)}
-                    className={`py-2 rounded-lg text-[10px] font-black uppercase transition-all ${settings.itemsPerPage === num ? 'bg-slate-900 text-white shadow-md' : 'bg-slate-50 text-slate-500'}`}>
-                    {num}
-                  </button>
-                ))}
-              </div>
-           </div>
-
-           <div className="p-4 rounded-[2rem] bg-slate-50 border border-slate-100 flex flex-col items-center justify-center text-center gap-2">
-              <ConnectionStatusTag />
-              <p className="text-[8px] text-slate-400 uppercase tracking-widest font-bold">Status da Conexão</p>
-           </div>
-        </div>
-
-        {deferredPrompt && !isActuallyInstalled && (
-          <button 
-            onClick={onInstallApp}
-            className="w-full py-4 bg-blue-600 text-white rounded-2xl font-black uppercase text-[10px] tracking-widest shadow-xl shadow-blue-500/20 active:scale-95 transition-all flex items-center justify-center gap-2"
-          >
+      {/* BANNER INSTALAÇÃO PWA (Slim, exibido só quando não instalado) */}
+      {!isActuallyInstalled && (onOpenInstallModal || deferredPrompt) && (
+        <button
+          type="button"
+          onClick={onOpenInstallModal || onInstallApp}
+          className="w-full px-3.5 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-2xl text-left transition-all active:scale-98 flex items-center gap-3 shadow-sm cursor-pointer"
+        >
+          <div className="w-8 h-8 bg-white/20 rounded-xl flex items-center justify-center shrink-0">
             <Smartphone size={16} />
-            Instalar App
-          </button>
-        )}
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="text-[11px] font-black text-white uppercase tracking-tight leading-tight">Instalar Aplicativo Oficial</p>
+            <p className="text-[9px] text-blue-100 truncate">Atalho rápido para celular e computador</p>
+          </div>
+          <ChevronRight size={15} className="text-white/80 shrink-0" />
+        </button>
+      )}
 
-        {/* VERSÃO E ATUALIZAÇÃO */}
-        <div className="pt-8 pb-4 text-center space-y-4">
-           <div className="flex flex-col items-center gap-2">
-             <div className={`inline-flex items-center gap-2 px-3 py-1 rounded-full ${availableUpdate?.hasUpdate ? 'bg-blue-50 border border-blue-200' : 'bg-slate-100'}`}>
-                <div className={`w-1.5 h-1.5 rounded-full animate-pulse ${availableUpdate?.hasUpdate ? 'bg-blue-600' : 'bg-emerald-500'}`}></div>
-                <span className={`text-[8px] font-black uppercase tracking-widest ${availableUpdate?.hasUpdate ? 'text-blue-700' : 'text-slate-400'}`}>
-                  {availableUpdate?.hasUpdate
-                    ? `Versão ${APP_VERSION} → ${availableUpdate.remoteVersion && availableUpdate.remoteVersion !== 'Nova' ? `v${availableUpdate.remoteVersion}` : 'Nova'} disponível`
-                    : `Versão ${APP_VERSION} - Estável`}
-                </span>
-             </div>
-             <button
-               type="button"
-               disabled={isCheckingUpdate || isAndroidUpdating}
-               onClick={async () => {
-                 if (!navigator.onLine) {
-                   alert('Sem internet para verificar atualizações.');
-                   return;
-                 }
-                 const res = await refreshAvailableUpdate(androidGithubRepo || undefined, androidGithubBranch || undefined);
-                 if (res?.hasUpdate) {
-                   const nova = res.remoteVersion && res.remoteVersion !== 'Nova' ? `v${res.remoteVersion}` : 'uma nova atualização';
-                   alert(`Atualização disponível: ${nova} (sua versão atual: v${APP_VERSION}). Clique em atualizar para baixar.`);
-                 } else if (res?.ok) {
-                   alert(`Você já está na versão mais recente (v${APP_VERSION}).`);
-                 }
-               }}
-               className="text-[8px] font-black uppercase tracking-widest text-slate-400 hover:text-blue-600 transition-colors disabled:opacity-50"
-             >
-               {isCheckingUpdate ? 'Verificando versão...' : 'Verificar atualização'}
-             </button>
-           </div>
-           <p className="text-[8px] font-bold text-slate-300 uppercase tracking-widest leading-relaxed">
-              {availableUpdate?.hasUpdate
-                ? 'Há uma nova versão pronta para instalar.\nClique abaixo para atualizar sem perder seus dados.'
-                : 'Se as novas funções não aparecerem,\nclique no botão abaixo para atualizar.'}
-           </p>
-           <button 
-             disabled={isAndroidUpdating}
-             onClick={async () => {
-               // App Windows (desktop): baixa a versão atual e reinicia
-               const desktop = (window as any).lojasCloudDesktop;
-               if (desktop?.forceUpdate) {
-                 if (!navigator.onLine) { alert('Sem internet. Conecte-se para atualizar.'); return; }
-                 if (!confirm('Baixar a versão mais recente do sistema e reiniciar o app? Seus dados não serão apagados.')) return;
-                 const res = await desktop.forceUpdate();
-                 if (res?.ok) alert(`Atualizado${res?.version ? ` para v${res.version}` : ''}! O app vai reiniciar agora.`);
-                 else alert('Não foi possível atualizar: ' + (res?.error || 'erro desconhecido'));
-                 return;
-               }
-               // App Android (APK): baixa os arquivos compilados diretamente da branch do GitHub
-               if (isAndroidApk) {
-                 if (!navigator.onLine) { alert('Sem internet. Conecte-se para atualizar.'); return; }
-                 const cfg = readAndroidUpdateConfig();
-                 const repo = (cfg?.githubRepo || androidGithubRepo || '').trim();
-                 const branch = (cfg?.githubBranch || androidGithubBranch || 'desktop-dist').trim() || 'desktop-dist';
-                 if (!repo || !repo.includes('/')) {
-                   setIsAndroidConfigOpen(true);
-                   return;
-                 }
-                 if (!confirm(`Baixar a versão mais recente da branch '${branch}' do GitHub (${repo}) e reiniciar o aplicativo? Seus dados não serão apagados.`)) return;
-                 runAndroidGithubUpdate(repo, branch, '');
-                 return;
-               }
-               if ('serviceWorker' in navigator) {
-                 navigator.serviceWorker.getRegistrations().then(registrations => {
-                   for(let registration of registrations) {
-                     registration.update();
-                   }
-                   alert('Verificando atualizações... O app irá reiniciar se houver uma nova versão.');
-                   window.location.reload();
-                 });
-               } else {
-                 window.location.reload();
-               }
-             }}
-             className={`flex items-center gap-2 mx-auto px-4 py-2 rounded-xl transition-all disabled:opacity-60 ${
-               availableUpdate?.hasUpdate
-                 ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20 hover:bg-blue-700'
-                 : 'text-slate-400 hover:text-blue-600'
-             }`}
-           >
-              {isAndroidUpdating ? <RefreshCw size={14} className="animate-spin" /> : <Download size={14} />}
-              <span className="text-[9px] font-black uppercase tracking-widest">
-                {isAndroidUpdating
-                  ? 'Baixando Atualização do GitHub...'
-                  : availableUpdate?.hasUpdate && availableUpdate.remoteVersion && availableUpdate.remoteVersion !== 'Nova'
-                    ? `Atualizar para v${availableUpdate.remoteVersion}`
-                    : 'Forçar Atualização'}
-              </span>
-           </button>
-           {isAndroidApk && (
-             <div className="space-y-1.5 pt-1">
-               {androidGithubRepo && (
-                 <p className="text-[9px] font-bold text-slate-400">
-                   GitHub APK: <span className="text-slate-600">{androidGithubRepo}</span> ({androidGithubBranch || 'desktop-dist'})
-                   {androidLastUpdate?.updatedAt ? ` • Atualizado em ${new Date(androidLastUpdate.updatedAt).toLocaleString('pt-BR')}` : ''}
-                 </p>
-               )}
-               <button
-                 type="button"
-                 onClick={() => {
-                   readAndroidUpdateConfig();
-                   setAndroidGithubToken('');
-                   setIsAndroidConfigOpen(true);
-                 }}
-                 className="inline-flex items-center gap-1.5 text-[9px] font-black uppercase tracking-widest text-blue-600 hover:underline"
-               >
-                 <GitBranch size={12} />
-                 {androidGithubRepo ? 'Configurar Branch GitHub (APK)' : 'Configurar Repositório GitHub (APK)'}
-               </button>
-             </div>
-           )}
+      {/* ALERTA PERFIL INCOMPLETO */}
+      {(!settings.storePhone || !settings.storeName || settings.storeName === 'Minha Loja') && (
+        <div className="px-3.5 py-2.5 bg-blue-50/90 border border-blue-200 rounded-2xl flex items-center gap-2.5">
+          <Sparkles size={15} className="text-blue-600 shrink-0" />
+          <p className="text-[10px] text-slate-700 leading-snug">
+            <strong className="text-blue-900 uppercase">Complete sua loja:</strong> informe o <strong>Nome</strong> e <strong>WhatsApp</strong> abaixo para recibos e orçamentos.
+          </p>
+        </div>
+      )}
+
+      {/* MÓDULOS FISCAIS (2 colunas compactas se ativo) */}
+      {isAdmin && isFiscalModeActive && (
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => setView('nfce')}
+            className="p-3 bg-gradient-to-br from-emerald-950 via-slate-900 to-emerald-900 text-white rounded-2xl text-left transition-all active:scale-98 flex items-center gap-2.5 shadow-sm cursor-pointer border border-emerald-800/40"
+          >
+            <div className="w-8 h-8 bg-white/10 text-emerald-400 rounded-xl flex items-center justify-center shrink-0">
+              <Package size={16} />
+            </div>
+            <div className="min-w-0 flex-1">
+              <span className="text-[8px] font-black text-emerald-300 uppercase tracking-wider block">SEFAZ</span>
+              <p className="text-[11px] font-black text-white uppercase truncate">NFC-e / NF-e</p>
+            </div>
+            <ChevronRight size={14} className="text-white/60 shrink-0" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setView('nfse')}
+            className="p-3 bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 text-white rounded-2xl text-left transition-all active:scale-98 flex items-center gap-2.5 shadow-sm cursor-pointer border border-indigo-900/30"
+          >
+            <div className="w-8 h-8 bg-white/10 text-blue-400 rounded-xl flex items-center justify-center shrink-0">
+              <FileText size={16} />
+            </div>
+            <div className="min-w-0 flex-1">
+              <span className="text-[8px] font-black text-blue-300 uppercase tracking-wider block">Serviços</span>
+              <p className="text-[11px] font-black text-white uppercase truncate">Módulo NFS-e</p>
+            </div>
+            <ChevronRight size={14} className="text-white/60 shrink-0" />
+          </button>
+        </div>
+      )}
+
+      {/* GRADE DE ATALHOS & SUBMENUS (Compacta 3 colunas no mobile / 4 no desktop) */}
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between px-1">
+          <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Módulos & Ferramentas</span>
+        </div>
+        <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+          <button
+            type="button"
+            onClick={() => setView('business_card')}
+            className="bg-white hover:bg-amber-50/40 p-2.5 rounded-2xl border border-slate-100 shadow-xs flex flex-col items-center justify-center text-center gap-1.5 active:scale-95 transition-all cursor-pointer"
+          >
+            <div className="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
+              <CreditCard size={16} />
+            </div>
+            <span className="text-[9px] font-black text-slate-700 uppercase leading-tight">Cartão & Pix</span>
+          </button>
+
+          {enabledFeatures?.profiles !== false && (
+            <button
+              type="button"
+              onClick={() => setView('users')}
+              className="bg-white hover:bg-blue-50/40 p-2.5 rounded-2xl border border-slate-100 shadow-xs flex flex-col items-center justify-center text-center gap-1.5 active:scale-95 transition-all cursor-pointer"
+            >
+              <div className="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
+                <Users size={16} />
+              </div>
+              <span className="text-[9px] font-black text-slate-700 uppercase leading-tight">{isAdmin ? 'Equipe' : 'Perfil'}</span>
+            </button>
+          )}
+
+          {isAdmin && (
+            <>
+              <button
+                type="button"
+                onClick={() => setIsAICreditsModalOpen(true)}
+                className="bg-white hover:bg-blue-50/40 p-2.5 rounded-2xl border border-slate-100 shadow-xs flex flex-col items-center justify-center text-center gap-1.5 active:scale-95 transition-all cursor-pointer relative"
+              >
+                <span className="absolute top-1.5 right-1.5 text-[8px] font-black bg-blue-600 text-white px-1.5 py-0.2 rounded-full">{aiCredits}</span>
+                <div className="w-8 h-8 rounded-xl bg-indigo-50 text-blue-600 flex items-center justify-center">
+                  <Sparkles size={16} />
+                </div>
+                <span className="text-[9px] font-black text-slate-700 uppercase leading-tight">Créditos IA</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setView('subscription')}
+                className="bg-white hover:bg-emerald-50/40 p-2.5 rounded-2xl border border-slate-100 shadow-xs flex flex-col items-center justify-center text-center gap-1.5 active:scale-95 transition-all cursor-pointer"
+              >
+                <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                  <Shield size={16} />
+                </div>
+                <span className="text-[9px] font-black text-slate-700 uppercase leading-tight">Plano</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setView('catalog')}
+                className="bg-white hover:bg-indigo-50/40 p-2.5 rounded-2xl border border-slate-100 shadow-xs flex flex-col items-center justify-center text-center gap-1.5 active:scale-95 transition-all cursor-pointer"
+              >
+                <div className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                  <Briefcase size={16} />
+                </div>
+                <span className="text-[9px] font-black text-slate-700 uppercase leading-tight">Catálogo</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setView('suppliers')}
+                className="bg-white hover:bg-teal-50/40 p-2.5 rounded-2xl border border-slate-100 shadow-xs flex flex-col items-center justify-center text-center gap-1.5 active:scale-95 transition-all cursor-pointer"
+              >
+                <div className="w-8 h-8 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center">
+                  <Package size={16} />
+                </div>
+                <span className="text-[9px] font-black text-slate-700 uppercase leading-tight">Fornecedores</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setView('theme')}
+                className="bg-white hover:bg-purple-50/40 p-2.5 rounded-2xl border border-slate-100 shadow-xs flex flex-col items-center justify-center text-center gap-1.5 active:scale-95 transition-all cursor-pointer"
+              >
+                <div className="w-8 h-8 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center">
+                  <Palette size={16} />
+                </div>
+                <span className="text-[9px] font-black text-slate-700 uppercase leading-tight">Aparência</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setView('print')}
+                className="bg-white hover:bg-slate-50 p-2.5 rounded-2xl border border-slate-100 shadow-xs flex flex-col items-center justify-center text-center gap-1.5 active:scale-95 transition-all cursor-pointer"
+              >
+                <div className="w-8 h-8 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center">
+                  <FileText size={16} />
+                </div>
+                <span className="text-[9px] font-black text-slate-700 uppercase leading-tight">Garantia</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setView('notifications')}
+                className="bg-white hover:bg-rose-50/40 p-2.5 rounded-2xl border border-slate-100 shadow-xs flex flex-col items-center justify-center text-center gap-1.5 active:scale-95 transition-all cursor-pointer"
+              >
+                <div className="w-8 h-8 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center">
+                  <Bell size={16} />
+                </div>
+                <span className="text-[9px] font-black text-slate-700 uppercase leading-tight">Alertas</span>
+              </button>
+
+              {enabledFeatures?.xmlExportImport !== false && (
+                <button
+                  type="button"
+                  onClick={() => setView('backup')}
+                  className="bg-white hover:bg-sky-50/40 p-2.5 rounded-2xl border border-slate-100 shadow-xs flex flex-col items-center justify-center text-center gap-1.5 active:scale-95 transition-all cursor-pointer"
+                >
+                  <div className="w-8 h-8 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center">
+                    <Download size={16} />
+                  </div>
+                  <span className="text-[9px] font-black text-slate-700 uppercase leading-tight">Backup XML</span>
+                </button>
+              )}
+            </>
+          )}
         </div>
       </div>
+
+      {/* DADOS DA LOJA (Compacto + Sanfona de Dados Fiscais) */}
+      <div id="tour-store-profile" className="bg-white rounded-2xl border border-slate-100 p-3.5 sm:p-5 shadow-xs space-y-3">
+        <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+          <div className="flex items-center gap-2">
+            <Store size={14} className="text-blue-600" />
+            <h3 className="text-[11px] font-black text-slate-800 uppercase tracking-wider">Dados da Loja</h3>
+          </div>
+          <span className="text-[8px] font-black px-2 py-0.5 bg-emerald-50 text-emerald-700 rounded-full uppercase tracking-wider">
+            Salvo auto
+          </span>
+        </div>
+
+        {/* ESSENCIAIS: LOGO, NOME FANTASIA E WHATSAPP */}
+        <div className="flex items-center gap-3">
+          <div className="relative shrink-0">
+            <div className="w-12 h-12 bg-slate-50 rounded-xl border border-slate-200/80 flex items-center justify-center overflow-hidden">
+              {isCompressing ? <Loader2 className="animate-spin text-blue-500" size={16} /> : settings.logoUrl ? <img src={settings.logoUrl} className="w-full h-full object-cover" /> : <ImageIcon size={18} className="text-slate-300" />}
+            </div>
+            {isAdmin && (
+              <button onClick={triggerUpload} className="absolute -bottom-1.5 -right-1.5 bg-blue-600 text-white p-1 rounded-lg shadow-md active:scale-90 transition-all cursor-pointer" title="Alterar Foto/Logo">
+                <Camera size={11} />
+              </button>
+            )}
+          </div>
+          <div className="flex-1 min-w-0 grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div>
+              <label className="text-[8px] font-black text-slate-400 uppercase tracking-widest block mb-0.5">Nome Fantasia *</label>
+              <input 
+                readOnly={!isAdmin} 
+                type="text" 
+                value={settings.storeTradeName ?? settings.storeName ?? 'Minha Loja'} 
+                onChange={(e) => updateMultipleSettings({ storeTradeName: e.target.value, storeName: e.target.value })} 
+                className="w-full bg-slate-50 border border-slate-200/80 px-3 py-2 rounded-xl font-bold text-xs text-slate-800 outline-none focus:border-blue-500 focus:bg-white transition-all" 
+                placeholder="Minha Loja" 
+              />
+            </div>
+            <div>
+              <label className="text-[8px] font-black text-slate-400 uppercase tracking-widest block mb-0.5">WhatsApp / Telefone *</label>
+              <input 
+                readOnly={!isAdmin} 
+                type="text" 
+                value={settings.storePhone || ''} 
+                onChange={(e) => updateSetting('storePhone', e.target.value)} 
+                className="w-full bg-slate-50 border border-slate-200/80 px-3 py-2 rounded-xl font-bold text-xs text-slate-800 outline-none focus:border-blue-500 focus:bg-white transition-all" 
+                placeholder="(00) 00000-0000" 
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* ACORDEÃO: DADOS FISCAIS, CNPJ E ENDEREÇO */}
+        <div className="border-t border-slate-100 pt-2">
+          <button
+            type="button"
+            onClick={() => setShowFiscalDetails(prev => !prev)}
+            className="w-full flex items-center justify-between py-1.5 px-2 rounded-xl hover:bg-slate-50 transition-colors text-left cursor-pointer"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <Building size={13} className="text-indigo-500 shrink-0" />
+              <div className="min-w-0">
+                <span className="text-[10px] font-black text-slate-700 uppercase tracking-wider block">
+                  Dados Fiscais & Endereço
+                </span>
+                {!showFiscalDetails && (
+                  <span className="text-[9px] text-slate-400 truncate block">
+                    {settings.storeCnpj ? `CNPJ: ${settings.storeCnpj}` : 'CNPJ, Razão Social, IE'} • {settings.storeCity || 'Cidade'}/{settings.storeState?.toUpperCase() || 'UF'}
+                  </span>
+                )}
+              </div>
+            </div>
+            <ChevronDown size={15} className={`text-slate-400 shrink-0 transition-transform duration-200 ${showFiscalDetails ? 'rotate-180 text-blue-600' : ''}`} />
+          </button>
+
+          {showFiscalDetails && (
+            <div className="pt-2.5 space-y-2.5 animate-in fade-in duration-200">
+              <div>
+                <label className="text-[8px] font-black text-slate-400 uppercase tracking-widest block mb-0.5">Razão Social (Oficial DANFE/SEFAZ)</label>
+                <input 
+                  readOnly={!isAdmin} 
+                  type="text" 
+                  value={settings.storeCorporateName || ''} 
+                  onChange={(e) => updateSetting('storeCorporateName', e.target.value)} 
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200/80 rounded-xl text-xs font-bold text-slate-700 outline-none focus:bg-white focus:border-blue-400 uppercase placeholder:normal-case" 
+                  placeholder="Ex: Silva & Santos Serviços LTDA" 
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="text-[8px] font-black text-slate-400 uppercase tracking-widest block mb-0.5">CNPJ</label>
+                  <input 
+                    readOnly={!isAdmin} 
+                    type="text" 
+                    value={settings.storeCnpj || ''} 
+                    onChange={(e) => updateSetting('storeCnpj', e.target.value)} 
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200/80 rounded-xl text-xs font-bold font-mono text-slate-700 outline-none focus:bg-white focus:border-blue-400" 
+                    placeholder="00.000.000/0000-00" 
+                  />
+                </div>
+                <div>
+                  <label className="text-[8px] font-black text-slate-400 uppercase tracking-widest block mb-0.5">Inscrição Estadual (IE)</label>
+                  <input 
+                    readOnly={!isAdmin} 
+                    type="text" 
+                    value={settings.storeStateRegistration || ''} 
+                    onChange={(e) => updateSetting('storeStateRegistration', e.target.value)} 
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200/80 rounded-xl text-xs font-bold text-slate-700 outline-none focus:bg-white focus:border-blue-400 uppercase placeholder:normal-case" 
+                    placeholder="IE ou ISENTO" 
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                <div className="col-span-2">
+                  <label className="text-[8px] font-black text-slate-400 uppercase tracking-widest block mb-0.5">Cidade</label>
+                  <input 
+                    readOnly={!isAdmin} 
+                    type="text" 
+                    value={settings.storeCity || ''} 
+                    onChange={(e) => updateSetting('storeCity', e.target.value)} 
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200/80 rounded-xl text-xs font-bold text-slate-700 outline-none focus:bg-white focus:border-blue-400" 
+                    placeholder="Ex: São Paulo" 
+                  />
+                </div>
+                <div>
+                  <label className="text-[8px] font-black text-slate-400 uppercase tracking-widest block mb-0.5">UF</label>
+                  <select 
+                    disabled={!isAdmin} 
+                    value={settings.storeState ? settings.storeState.toUpperCase() : 'SP'} 
+                    onChange={(e) => updateSetting('storeState', e.target.value)} 
+                    className="w-full px-2.5 py-2 bg-slate-50 border border-slate-200/80 rounded-xl text-xs font-bold text-slate-700 outline-none focus:bg-white focus:border-blue-400 cursor-pointer"
+                  >
+                    {BRAZIL_STATES.map(s => (
+                      <option key={s.uf} value={s.uf}>{s.uf} - {s.name}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="text-[8px] font-black text-slate-400 uppercase tracking-widest block mb-0.5">Endereço Completo</label>
+                <input 
+                  readOnly={!isAdmin} 
+                  type="text" 
+                  value={settings.storeAddress || ''} 
+                  onChange={(e) => updateSetting('storeAddress', e.target.value)} 
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200/80 rounded-xl text-xs font-bold text-slate-700 outline-none focus:bg-white focus:border-blue-400" 
+                  placeholder="Rua, Número, Bairro" 
+                />
+              </div>
+
+              <div className="px-3 py-2 bg-emerald-50/70 border border-emerald-200/70 rounded-xl flex items-center gap-2">
+                <Check size={12} className="text-emerald-600 shrink-0" />
+                <p className="text-[9px] text-emerald-800 font-semibold leading-tight">
+                  Sincronização automática com NFC-e/NF-e e DANFE.
+                </p>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* PREFERÊNCIAS & ATUALIZAÇÃO DO SISTEMA */}
+      <div className="bg-white rounded-2xl border border-slate-100 px-3.5 py-2 shadow-xs divide-y divide-slate-100">
+        {/* PAGINAÇÃO EM LINHA ÚNICA */}
+        <div className="py-2.5 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Layout size={14} className="text-slate-400 shrink-0" />
+            <span className="text-[10px] font-black text-slate-700 uppercase tracking-wider">Itens / página</span>
+          </div>
+          <div className="flex items-center gap-1">
+            {[8, 16, 32, 64].map(num => (
+              <button 
+                key={num}
+                onClick={() => updateSetting('itemsPerPage', num as any)}
+                className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase transition-all cursor-pointer ${settings.itemsPerPage === num ? 'bg-slate-900 text-white shadow-xs' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'}`}>
+                {num}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* VERSÃO & ATUALIZAÇÃO COMPACTA */}
+        <div className="py-3 space-y-2">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-2">
+              <div className={`w-2 h-2 rounded-full animate-pulse ${availableUpdate?.hasUpdate ? 'bg-blue-600' : 'bg-emerald-500'}`}></div>
+              <div>
+                <p className="text-[10px] font-black uppercase tracking-wider text-slate-700">
+                  {availableUpdate?.hasUpdate
+                    ? `v${APP_VERSION} → ${availableUpdate.remoteVersion && availableUpdate.remoteVersion !== 'Nova' ? `v${availableUpdate.remoteVersion}` : 'Nova'} disponível`
+                    : `Versão ${APP_VERSION} • Estável`}
+                </p>
+                <button
+                  type="button"
+                  disabled={isCheckingUpdate || isAndroidUpdating}
+                  onClick={async () => {
+                    if (!navigator.onLine) {
+                      alert('Sem internet para verificar atualizações.');
+                      return;
+                    }
+                    const res = await refreshAvailableUpdate(androidGithubRepo || undefined, androidGithubBranch || undefined);
+                    if (res?.hasUpdate) {
+                      const nova = res.remoteVersion && res.remoteVersion !== 'Nova' ? `v${res.remoteVersion}` : 'uma nova atualização';
+                      alert(`Atualização disponível: ${nova} (sua versão atual: v${APP_VERSION}). Clique em atualizar para baixar.`);
+                    } else if (res?.ok) {
+                      alert(`Você já está na versão mais recente (v${APP_VERSION}).`);
+                    }
+                  }}
+                  className="text-[9px] font-bold text-blue-600 hover:underline disabled:opacity-50 cursor-pointer"
+                >
+                  {isCheckingUpdate ? 'Verificando...' : 'Verificar atualização'}
+                </button>
+              </div>
+            </div>
+
+            <button 
+              disabled={isAndroidUpdating}
+              onClick={async () => {
+                // App Windows (desktop): baixa a versão atual e reinicia
+                const desktop = (window as any).lojasCloudDesktop;
+                if (desktop?.forceUpdate) {
+                  if (!navigator.onLine) { alert('Sem internet. Conecte-se para atualizar.'); return; }
+                  if (!confirm('Baixar a versão mais recente do sistema e reiniciar o app? Seus dados não serão apagados.')) return;
+                  const res = await desktop.forceUpdate();
+                  if (res?.ok) alert(`Atualizado${res?.version ? ` para v${res.version}` : ''}! O app vai reiniciar agora.`);
+                  else alert('Não foi possível atualizar: ' + (res?.error || 'erro desconhecido'));
+                  return;
+                }
+                // App Android (APK): baixa os arquivos compilados diretamente da branch do GitHub
+                if (isAndroidApk) {
+                  if (!navigator.onLine) { alert('Sem internet. Conecte-se para atualizar.'); return; }
+                  const cfg = readAndroidUpdateConfig();
+                  const repo = (cfg?.githubRepo || androidGithubRepo || '').trim();
+                  const branch = (cfg?.githubBranch || androidGithubBranch || 'desktop-dist').trim() || 'desktop-dist';
+                  if (!repo || !repo.includes('/')) {
+                    setIsAndroidConfigOpen(true);
+                    return;
+                  }
+                  if (!confirm(`Baixar a versão mais recente da branch '${branch}' do GitHub (${repo}) e reiniciar o aplicativo? Seus dados não serão apagados.`)) return;
+                  runAndroidGithubUpdate(repo, branch, '');
+                  return;
+                }
+                if ('serviceWorker' in navigator) {
+                  navigator.serviceWorker.getRegistrations().then(registrations => {
+                    for(let registration of registrations) {
+                      registration.update();
+                    }
+                    alert('Verificando atualizações... O app irá reiniciar se houver uma nova versão.');
+                    window.location.reload();
+                  });
+                } else {
+                  window.location.reload();
+                }
+              }}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[9px] font-black uppercase tracking-wider transition-all disabled:opacity-60 cursor-pointer ${
+                availableUpdate?.hasUpdate
+                  ? 'bg-blue-600 text-white shadow-sm hover:bg-blue-700'
+                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+              }`}
+            >
+              {isAndroidUpdating ? <RefreshCw size={12} className="animate-spin" /> : <Download size={12} />}
+              <span>
+                {isAndroidUpdating
+                  ? 'Baixando...'
+                  : availableUpdate?.hasUpdate && availableUpdate.remoteVersion && availableUpdate.remoteVersion !== 'Nova'
+                    ? `Atualizar v${availableUpdate.remoteVersion}`
+                    : 'Forçar Atualização'}
+              </span>
+            </button>
+          </div>
+
+          {isAndroidApk && (
+            <div className="flex items-center justify-between gap-2 pt-1 text-[9px]">
+              <span className="text-slate-400 font-medium truncate">
+                {androidGithubRepo ? `${androidGithubRepo} (${androidGithubBranch || 'desktop-dist'})` : 'Branch GitHub não configurada'}
+                {androidLastUpdate?.updatedAt ? ` • ${new Date(androidLastUpdate.updatedAt).toLocaleDateString('pt-BR')}` : ''}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  readAndroidUpdateConfig();
+                  setAndroidGithubToken('');
+                  setIsAndroidConfigOpen(true);
+                }}
+                className="inline-flex items-center gap-1 font-black uppercase text-blue-600 hover:underline shrink-0 cursor-pointer"
+              >
+                <GitBranch size={11} />
+                Configurar
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* SAIR DA CONTA (Botão direto compacto no final) */}
+      {onLogout && (
+        <button
+          type="button"
+          onClick={onLogout}
+          className="w-full py-2.5 bg-white hover:bg-red-50 text-red-600 border border-slate-100 rounded-2xl text-[10px] font-black uppercase tracking-widest flex items-center justify-center gap-2 transition-colors active:scale-98 cursor-pointer shadow-xs"
+        >
+          <LogOut size={14} /> Sair da Conta
+        </button>
+      )}
 
       {/* MODAL DE CONFIGURAÇÃO DE ATUALIZAÇÃO DO APK VIA GITHUB */}
       {isAndroidConfigOpen && (

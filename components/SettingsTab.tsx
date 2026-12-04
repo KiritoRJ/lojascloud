@@ -2086,24 +2086,24 @@ const SettingsTab: React.FC<Props> = ({
   }
 
   return (
-    <div className="space-y-4 animate-in fade-in duration-500 relative pb-24 max-w-3xl mx-auto px-2 sm:px-4 text-xs">
+    <div className="space-y-6 animate-in fade-in duration-500 relative pb-28 max-w-4xl mx-auto px-2 sm:px-4">
       {saveMessage && (
         <div className="fixed top-20 left-1/2 -translate-x-1/2 z-[100] animate-in slide-in-from-top-4">
-           <div className="bg-emerald-500 text-white px-5 py-2.5 rounded-full shadow-2xl flex items-center gap-2.5 border border-white/20">
-              <Check size={14} />
-              <span className="text-[9px] font-black uppercase tracking-widest">{saveMessage}</span>
+           <div className="bg-emerald-500 text-white px-6 py-3 rounded-full shadow-2xl flex items-center gap-3 border border-white/20">
+              <Check size={16} />
+              <span className="text-[10px] font-black uppercase tracking-widest">{saveMessage}</span>
            </div>
         </div>
       )}
 
       {/* TOP HEADER & QUICK MENU */}
-      <div className="flex items-center justify-between bg-white/90 backdrop-blur-md p-3.5 sm:p-5 rounded-2xl border border-slate-100 shadow-xs">
+      <div className="flex items-center justify-between bg-white/90 backdrop-blur-md p-4 sm:p-6 rounded-[2rem] border border-slate-100 shadow-xs">
         <div>
           <div className="flex items-center gap-2">
-            <h2 className="text-base sm:text-lg font-black text-slate-800 tracking-tight uppercase">Central de Ajustes</h2>
-            <span className="text-[8px] font-black px-1.5 py-0.2 bg-blue-50 text-blue-600 rounded-full">v{APP_VERSION}</span>
+            <h2 className="text-lg sm:text-xl font-black text-slate-800 tracking-tight uppercase">Central de Ajustes</h2>
+            <span className="text-[9px] font-black px-2 py-0.5 bg-blue-50 text-blue-600 rounded-full">v{APP_VERSION}</span>
           </div>
-          <p className="text-[10px] text-slate-400 font-medium">Empresa, equipe, fiscais e preferências</p>
+          <p className="text-[11px] text-slate-400 font-medium">Gerencie sua empresa, equipe, fiscais e preferências do sistema</p>
         </div>
         <div className="flex items-center gap-2">
           <ConnectionStatusTag />

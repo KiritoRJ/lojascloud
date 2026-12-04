@@ -1,6 +1,6 @@
 
 import React, { useState, useMemo, useEffect } from 'react';
-import { Image as ImageIcon, Camera, FileText, Palette, MoveHorizontal, MoreVertical, ArrowLeft, ArrowRight, Check, Layout, Pipette, X, AlertCircle, Users, Shield, ShieldAlert, UserPlus, Trash2, User as UserIcon, Loader2, Lock, MapPin, Phone, KeyRound, Briefcase, Smartphone, Download, Upload, LogOut, Bell, Package, DollarSign, Percent, Save, Edit2, ChevronRight, Sparkles, Zap, Plus, Store, Key, Building, CreditCard } from 'lucide-react';
+import { Image as ImageIcon, Camera, FileText, Palette, MoveHorizontal, MoreVertical, ArrowLeft, ArrowRight, Check, Layout, Pipette, X, AlertCircle, Users, Shield, ShieldAlert, UserPlus, Trash2, User as UserIcon, Loader2, Lock, MapPin, Phone, KeyRound, Briefcase, Smartphone, Download, Upload, LogOut, Bell, Package, DollarSign, Percent, Save, Edit2, ChevronRight, Sparkles, Zap, Plus, Store, Key, Building, CreditCard, GitBranch, RefreshCw } from 'lucide-react';
 import { AppSettings, User, ServiceOrder, Product, Sale, Transaction, Employee, Customer } from '../types';
 import { BRAZIL_STATES } from '../utils/taxProfiles';
 import { OnlineDB } from '../utils/api';
@@ -15,6 +15,7 @@ import { ConnectionStatusTag, ConnectionStatusDetailModal } from './DatabaseOffl
 import { AICreditsModal } from './AICreditsModal';
 
 import { isAppRunningStandalone } from '../utils/usePWAInstall';
+import { APP_VERSION, checkAvailableUpdate, UpdateCheckResult } from '../utils/appVersion';
 
 interface Props {
   products: Product[];
@@ -126,6 +127,96 @@ const SettingsTab: React.FC<Props> = ({
   const [deleteSupplierPassword, setDeleteSupplierPassword] = useState('');
   const [isVerifyingDeleteSupplier, setIsVerifyingDeleteSupplier] = useState(false);
   const [deleteSupplierAuthError, setDeleteSupplierAuthError] = useState(false);
+
+  // Atualização OTA do APK Android via branch do GitHub
+  const androidBridge = typeof window !== 'undefined' ? (window as any).AndroidBridge : null;
+  const isAndroidApk = Boolean(androidBridge?.forceUpdateFromGithub);
+  const [isAndroidUpdating, setIsAndroidUpdating] = useState(false);
+  const [isAndroidConfigOpen, setIsAndroidConfigOpen] = useState(false);
+  const [androidGithubRepo, setAndroidGithubRepo] = useState('');
+  const [androidGithubBranch, setAndroidGithubBranch] = useState('desktop-dist');
+  const [androidGithubToken, setAndroidGithubToken] = useState('');
+  const [androidHasToken, setAndroidHasToken] = useState(false);
+  const [androidLastUpdate, setAndroidLastUpdate] = useState<{ repo?: string; branch?: string; updatedAt?: string; files?: number; remoteVersion?: string } | null>(null);
+  const [availableUpdate, setAvailableUpdate] = useState<UpdateCheckResult | null>(null);
+  const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
+
+  const readAndroidUpdateConfig = () => {
+    try {
+      const bridge = (window as any).AndroidBridge;
+      if (!bridge?.getUpdateConfig) return null;
+      const parsed = JSON.parse(bridge.getUpdateConfig());
+      setAndroidGithubRepo(parsed.githubRepo || '');
+      setAndroidGithubBranch(parsed.githubBranch || 'desktop-dist');
+      setAndroidHasToken(Boolean(parsed.hasToken));
+      setAndroidLastUpdate(parsed.lastUpdate || null);
+      return parsed;
+    } catch {
+      return null;
+    }
+  };
+
+  const refreshAvailableUpdate = async (repoOverride?: string, branchOverride?: string) => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return null;
+    setIsCheckingUpdate(true);
+    try {
+      const res = await checkAvailableUpdate({
+        repo: repoOverride,
+        branch: branchOverride,
+      });
+      setAvailableUpdate(res);
+      return res;
+    } finally {
+      setIsCheckingUpdate(false);
+    }
+  };
+
+  useEffect(() => {
+    let cfgRepo: string | undefined;
+    let cfgBranch: string | undefined;
+    if (isAndroidApk) {
+      const cfg = readAndroidUpdateConfig();
+      cfgRepo = cfg?.githubRepo || undefined;
+      cfgBranch = cfg?.githubBranch || undefined;
+    }
+    refreshAvailableUpdate(cfgRepo, cfgBranch);
+  }, [isAndroidApk]);
+
+  const runAndroidGithubUpdate = (repoArg: string, branchArg: string, tokenArg: string) => {
+    const bridge = (window as any).AndroidBridge;
+    if (!bridge?.forceUpdateFromGithub) return;
+    if (!navigator.onLine) {
+      alert('Sem internet. Conecte-se para atualizar.');
+      return;
+    }
+    setIsAndroidUpdating(true);
+    (window as any).__onAndroidUpdateResult = (res: any) => {
+      try {
+        delete (window as any).__onAndroidUpdateResult;
+      } catch {
+        (window as any).__onAndroidUpdateResult = undefined;
+      }
+      setIsAndroidUpdating(false);
+      if (res?.ok) {
+        readAndroidUpdateConfig();
+        setIsAndroidConfigOpen(false);
+        const verTag = res?.version ? ` (v${res.version})` : '';
+        alert(`Atualizado${verTag} pela branch '${res.branch || branchArg || 'desktop-dist'}' (${res.files || 0} arquivos)! O aplicativo vai reiniciar agora.`);
+        window.location.reload();
+      } else {
+        if (res?.needsConfig) {
+          setIsAndroidConfigOpen(true);
+        }
+        alert('Não foi possível atualizar o APK: ' + (res?.error || 'erro desconhecido'));
+      }
+    };
+    try {
+      bridge.forceUpdateFromGithub(repoArg.trim(), (branchArg || 'desktop-dist').trim(), tokenArg.trim());
+    } catch (err: any) {
+      setIsAndroidUpdating(false);
+      alert('Erro ao iniciar atualização no Android: ' + (err?.message || 'erro desconhecido'));
+    }
+  };
 
   const loadSuppliers = async () => {
     if (!tenantId) return;
@@ -1995,7 +2086,7 @@ const SettingsTab: React.FC<Props> = ({
   }
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-500 relative pb-24">
+    <div className="space-y-6 animate-in fade-in duration-500 relative pb-28 max-w-4xl mx-auto px-2 sm:px-4">
       {saveMessage && (
         <div className="fixed top-20 left-1/2 -translate-x-1/2 z-[100] animate-in slide-in-from-top-4">
            <div className="bg-emerald-500 text-white px-6 py-3 rounded-full shadow-2xl flex items-center gap-3 border border-white/20">
@@ -2005,92 +2096,95 @@ const SettingsTab: React.FC<Props> = ({
         </div>
       )}
 
-      <div className="flex items-center justify-between px-2">
-        <h2 className="text-xl font-black text-slate-800 tracking-tight uppercase">AJUSTES</h2>
-        <div className="relative">
-          <button onClick={() => setShowMenu(!showMenu)} className="p-3 bg-slate-100 rounded-xl text-slate-400 shadow-sm active:scale-90 transition-all">
-            <MoreVertical size={20} />
-          </button>
-          {showMenu && (
-            <>
-              <div className="fixed inset-0 z-40" onClick={() => setShowMenu(false)} />
-              <div className="absolute right-0 mt-2 w-64 bg-white border border-slate-100 rounded-2xl shadow-2xl z-50 py-2 overflow-hidden animate-in zoom-in-95 origin-top-right">
-                {onOpenInstallModal && !isActuallyInstalled && (
-                  <button onClick={() => { onOpenInstallModal(); setShowMenu(false); }} className="w-full flex items-center gap-3 px-5 py-4 text-[10px] font-black text-blue-600 hover:bg-blue-50 transition-colors uppercase tracking-widest text-left border-l-4 border-transparent">
-                    <Smartphone size={16} /> Instalar Aplicativo
-                  </button>
-                )}
-                {/* Cartão de Visita da Loja - Destaque nos 3 Pontinhos */}
-                <button 
-                  onClick={() => { setView('business_card'); setShowMenu(false); }} 
-                  className={`w-full flex items-center justify-between px-5 py-3.5 text-[10px] font-black hover:bg-amber-50/70 transition-colors uppercase tracking-widest text-left border-l-4 ${(view as any) === 'business_card' ? 'border-amber-500 bg-amber-50 text-amber-700' : 'border-transparent text-slate-800'}`}
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="w-6 h-6 rounded-lg bg-amber-500/10 text-amber-500 flex items-center justify-center shrink-0">
-                      <CreditCard size={15} />
-                    </div>
-                    <span>Cartão de Visita da Loja</span>
-                  </div>
-                  <span className="text-[8px] font-black uppercase px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 border border-amber-300">
-                    Google • Pix
-                  </span>
-                </button>
-                {isAdmin && (
-                  <>
-                    <button onClick={() => { setIsAICreditsModalOpen(true); setShowMenu(false); }} className="w-full flex items-center gap-3 px-5 py-4 text-[10px] font-black text-blue-600 hover:bg-blue-50 transition-colors uppercase tracking-widest text-left border-l-4 border-transparent">
-                      <Sparkles size={16} className="text-blue-600 animate-pulse" /> Créditos de IA ({aiCredits})
+      {/* TOP HEADER & QUICK MENU */}
+      <div className="flex items-center justify-between bg-white/90 backdrop-blur-md p-4 sm:p-6 rounded-[2rem] border border-slate-100 shadow-xs">
+        <div>
+          <div className="flex items-center gap-2">
+            <h2 className="text-lg sm:text-xl font-black text-slate-800 tracking-tight uppercase">Central de Ajustes</h2>
+            <span className="text-[9px] font-black px-2 py-0.5 bg-blue-50 text-blue-600 rounded-full">v{APP_VERSION}</span>
+          </div>
+          <p className="text-[11px] text-slate-400 font-medium">Gerencie sua empresa, equipe, fiscais e preferências do sistema</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <ConnectionStatusTag />
+          <div className="relative">
+            <button onClick={() => setShowMenu(!showMenu)} className="p-3 bg-slate-100 hover:bg-slate-200 rounded-2xl text-slate-600 shadow-xs active:scale-90 transition-all cursor-pointer flex items-center gap-1.5">
+              <MoreVertical size={20} />
+              <span className="hidden sm:inline text-[10px] font-black uppercase tracking-wider">Menu</span>
+            </button>
+            {showMenu && (
+              <>
+                <div className="fixed inset-0 z-40" onClick={() => setShowMenu(false)} />
+                <div className="absolute right-0 mt-2 w-72 bg-white border border-slate-100 rounded-2xl shadow-2xl z-50 py-2 overflow-hidden animate-in zoom-in-95 origin-top-right">
+                  {onOpenInstallModal && !isActuallyInstalled && (
+                    <button onClick={() => { onOpenInstallModal(); setShowMenu(false); }} className="w-full flex items-center gap-3 px-5 py-3.5 text-[10px] font-black text-blue-600 hover:bg-blue-50 transition-colors uppercase tracking-widest text-left border-l-4 border-transparent cursor-pointer">
+                      <Smartphone size={16} /> Instalar Aplicativo
                     </button>
-                    {isFiscalModeActive && (
-                      <>
-                        <button onClick={() => { setView('nfce'); setShowMenu(false); }} className={`w-full flex items-center gap-3 px-5 py-4 text-[10px] font-black text-slate-600 hover:bg-slate-50 transition-colors uppercase tracking-widest text-left border-l-4 ${(view as any) === 'nfce' ? 'border-emerald-500 bg-emerald-50' : 'border-transparent'}`}>
-                          <Package size={16} className="text-emerald-600" /> Módulo NFC-e / NF-e Vendas
-                        </button>
-                        <button onClick={() => { setView('nfse'); setShowMenu(false); }} className={`w-full flex items-center gap-3 px-5 py-4 text-[10px] font-black text-slate-600 hover:bg-slate-50 transition-colors uppercase tracking-widest text-left border-l-4 ${(view as any) === 'nfse' ? 'border-blue-500 bg-blue-50' : 'border-transparent'}`}>
-                          <FileText size={16} className="text-blue-600" /> Módulo NFS-e Serviços
-                        </button>
-                      </>
-                    )}
-                    <button onClick={() => { setView('subscription'); setShowMenu(false); }} className={`w-full flex items-center gap-3 px-5 py-4 text-[10px] font-black text-slate-600 hover:bg-slate-50 transition-colors uppercase tracking-widest text-left border-l-4 ${(view as any) === 'subscription' ? 'border-blue-500 bg-blue-50' : 'border-transparent'}`}>
-                      <Shield size={16} /> Plano e Limites
-                    </button>
-                    <button onClick={() => { setView('theme'); setShowMenu(false); }} className={`w-full flex items-center gap-3 px-5 py-4 text-[10px] font-black text-slate-600 hover:bg-slate-50 transition-colors uppercase tracking-widest text-left border-l-4 ${(view as any) === 'theme' ? 'border-blue-500 bg-blue-50' : 'border-transparent'}`}>
-                      <Palette size={16} /> Aparência Global
-                    </button>
-                    <button onClick={() => { setView('print'); setShowMenu(false); }} className={`w-full flex items-center gap-3 px-5 py-4 text-[10px] font-black text-slate-600 hover:bg-slate-50 transition-colors uppercase tracking-widest text-left border-l-4 ${(view as any) === 'print' ? 'border-blue-500 bg-blue-50' : 'border-transparent'}`}>
-                      <FileText size={16} /> Dados do Recibo
-                    </button>
-                    <button onClick={() => { setView('notifications'); setShowMenu(false); }} className={`w-full flex items-center gap-3 px-5 py-4 text-[10px] font-black text-slate-600 hover:bg-slate-50 transition-colors uppercase tracking-widest text-left border-l-4 ${(view as any) === 'notifications' ? 'border-blue-500 bg-blue-50' : 'border-transparent'}`}>
-                      <Bell size={16} /> Notificações
-                    </button>
-                    <button onClick={() => { setView('catalog'); setShowMenu(false); }} className={`w-full flex items-center gap-3 px-5 py-4 text-[10px] font-black text-slate-600 hover:bg-slate-50 transition-colors uppercase tracking-widest text-left border-l-4 ${(view as any) === 'catalog' ? 'border-blue-500 bg-blue-50' : 'border-transparent'}`}>
-                      <Briefcase size={16} /> Catálogo Online
-                    </button>
-                    <button onClick={() => { setView('suppliers'); setShowMenu(false); }} className={`w-full flex items-center gap-3 px-5 py-4 text-[10px] font-black text-slate-600 hover:bg-slate-50 transition-colors uppercase tracking-widest text-left border-l-4 ${(view as any) === 'suppliers' ? 'border-blue-500 bg-blue-50' : 'border-transparent'}`}>
-                      <Package size={16} /> Fornecedores de Peças
-                    </button>
-                    {enabledFeatures?.xmlExportImport !== false && (
-                      <button onClick={() => { setView('backup'); setShowMenu(false); }} className={`w-full flex items-center gap-3 px-5 py-4 text-[10px] font-black text-slate-600 hover:bg-slate-50 transition-colors uppercase tracking-widest text-left border-l-4 ${(view as any) === 'backup' ? 'border-blue-500 bg-blue-50' : 'border-transparent'}`}>
-                        <Download size={16} /> Backup e Importação
-                      </button>
-                    )}
-                  </>
-                )}
-                {enabledFeatures?.profiles !== false && (
-                  <button onClick={() => { setView('users'); setShowMenu(false); }} className={`w-full flex items-center gap-3 px-5 py-4 text-[10px] font-black text-slate-600 hover:bg-slate-50 transition-colors uppercase tracking-widest text-left border-l-4 ${(view as any) === 'users' ? 'border-blue-500 bg-blue-50' : 'border-transparent'}`}>
-                    <Users size={16} /> {isAdmin ? 'Gestão de Equipe' : 'Trocar de Perfil'}
-                  </button>
-                )}
-                {onLogout && (
+                  )}
                   <button 
-                    onClick={() => { onLogout(); setShowMenu(false); }} 
-                    className="w-full flex items-center gap-3 px-5 py-4 text-[10px] font-black text-red-600 hover:bg-red-50 transition-colors uppercase tracking-widest text-left border-l-4 border-transparent"
+                    onClick={() => { setView('business_card'); setShowMenu(false); }} 
+                    className="w-full flex items-center justify-between px-5 py-3.5 text-[10px] font-black hover:bg-amber-50/70 transition-colors uppercase tracking-widest text-left border-l-4 border-transparent text-slate-800 cursor-pointer"
                   >
-                    <LogOut size={16} /> Sair
+                    <div className="flex items-center gap-3">
+                      <CreditCard size={15} className="text-amber-500" />
+                      <span>Cartão de Visita da Loja</span>
+                    </div>
+                    <span className="text-[8px] font-black uppercase px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700">Google • Pix</span>
                   </button>
-                )}
-              </div>
-            </>
-          )}
+                  {isAdmin && (
+                    <>
+                      <button onClick={() => { setIsAICreditsModalOpen(true); setShowMenu(false); }} className="w-full flex items-center gap-3 px-5 py-3.5 text-[10px] font-black text-blue-600 hover:bg-blue-50 transition-colors uppercase tracking-widest text-left border-l-4 border-transparent cursor-pointer">
+                        <Sparkles size={16} className="text-blue-600 animate-pulse" /> Créditos de IA ({aiCredits})
+                      </button>
+                      {isFiscalModeActive && (
+                        <>
+                          <button onClick={() => { setView('nfce'); setShowMenu(false); }} className="w-full flex items-center gap-3 px-5 py-3.5 text-[10px] font-black text-slate-600 hover:bg-slate-50 transition-colors uppercase tracking-widest text-left border-l-4 border-transparent cursor-pointer">
+                            <Package size={16} className="text-emerald-600" /> Módulo NFC-e / NF-e Vendas
+                          </button>
+                          <button onClick={() => { setView('nfse'); setShowMenu(false); }} className="w-full flex items-center gap-3 px-5 py-3.5 text-[10px] font-black text-slate-600 hover:bg-slate-50 transition-colors uppercase tracking-widest text-left border-l-4 border-transparent cursor-pointer">
+                            <FileText size={16} className="text-blue-600" /> Módulo NFS-e Serviços
+                          </button>
+                        </>
+                      )}
+                      <button onClick={() => { setView('subscription'); setShowMenu(false); }} className="w-full flex items-center gap-3 px-5 py-3.5 text-[10px] font-black text-slate-600 hover:bg-slate-50 transition-colors uppercase tracking-widest text-left border-l-4 border-transparent cursor-pointer">
+                        <Shield size={16} /> Plano e Limites
+                      </button>
+                      <button onClick={() => { setView('theme'); setShowMenu(false); }} className="w-full flex items-center gap-3 px-5 py-3.5 text-[10px] font-black text-slate-600 hover:bg-slate-50 transition-colors uppercase tracking-widest text-left border-l-4 border-transparent cursor-pointer">
+                        <Palette size={16} /> Aparência Global
+                      </button>
+                      <button onClick={() => { setView('print'); setShowMenu(false); }} className="w-full flex items-center gap-3 px-5 py-3.5 text-[10px] font-black text-slate-600 hover:bg-slate-50 transition-colors uppercase tracking-widest text-left border-l-4 border-transparent cursor-pointer">
+                        <FileText size={16} /> Dados do Recibo
+                      </button>
+                      <button onClick={() => { setView('notifications'); setShowMenu(false); }} className="w-full flex items-center gap-3 px-5 py-3.5 text-[10px] font-black text-slate-600 hover:bg-slate-50 transition-colors uppercase tracking-widest text-left border-l-4 border-transparent cursor-pointer">
+                        <Bell size={16} /> Notificações
+                      </button>
+                      <button onClick={() => { setView('catalog'); setShowMenu(false); }} className="w-full flex items-center gap-3 px-5 py-3.5 text-[10px] font-black text-slate-600 hover:bg-slate-50 transition-colors uppercase tracking-widest text-left border-l-4 border-transparent cursor-pointer">
+                        <Briefcase size={16} /> Catálogo Online
+                      </button>
+                      <button onClick={() => { setView('suppliers'); setShowMenu(false); }} className="w-full flex items-center gap-3 px-5 py-3.5 text-[10px] font-black text-slate-600 hover:bg-slate-50 transition-colors uppercase tracking-widest text-left border-l-4 border-transparent cursor-pointer">
+                        <Package size={16} /> Fornecedores de Peças
+                      </button>
+                      {enabledFeatures?.xmlExportImport !== false && (
+                        <button onClick={() => { setView('backup'); setShowMenu(false); }} className="w-full flex items-center gap-3 px-5 py-3.5 text-[10px] font-black text-slate-600 hover:bg-slate-50 transition-colors uppercase tracking-widest text-left border-l-4 border-transparent cursor-pointer">
+                          <Download size={16} /> Backup e Importação
+                        </button>
+                      )}
+                    </>
+                  )}
+                  {enabledFeatures?.profiles !== false && (
+                    <button onClick={() => { setView('users'); setShowMenu(false); }} className="w-full flex items-center gap-3 px-5 py-3.5 text-[10px] font-black text-slate-600 hover:bg-slate-50 transition-colors uppercase tracking-widest text-left border-l-4 border-transparent cursor-pointer">
+                      <Users size={16} /> {isAdmin ? 'Gestão de Equipe' : 'Trocar de Perfil'}
+                    </button>
+                  )}
+                  {onLogout && (
+                    <button onClick={() => { onLogout(); setShowMenu(false); }} className="w-full flex items-center gap-3 px-5 py-3.5 text-[10px] font-black text-red-600 hover:bg-red-50 transition-colors uppercase tracking-widest text-left border-l-4 border-transparent cursor-pointer">
+                      <LogOut size={16} /> Sair
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
         </div>
       </div>
 
@@ -2387,23 +2481,66 @@ const SettingsTab: React.FC<Props> = ({
 
         {/* VERSÃO E ATUALIZAÇÃO */}
         <div className="pt-8 pb-4 text-center space-y-4">
-           <div className="inline-flex items-center gap-2 px-3 py-1 bg-slate-100 rounded-full">
-              <div className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-pulse"></div>
-              <span className="text-[8px] font-black text-slate-400 uppercase tracking-widest">Versão 2.1.0 - Estável</span>
+           <div className="flex flex-col items-center gap-2">
+             <div className={`inline-flex items-center gap-2 px-3 py-1 rounded-full ${availableUpdate?.hasUpdate ? 'bg-blue-50 border border-blue-200' : 'bg-slate-100'}`}>
+                <div className={`w-1.5 h-1.5 rounded-full animate-pulse ${availableUpdate?.hasUpdate ? 'bg-blue-600' : 'bg-emerald-500'}`}></div>
+                <span className={`text-[8px] font-black uppercase tracking-widest ${availableUpdate?.hasUpdate ? 'text-blue-700' : 'text-slate-400'}`}>
+                  {availableUpdate?.hasUpdate
+                    ? `Versão ${APP_VERSION} → ${availableUpdate.remoteVersion && availableUpdate.remoteVersion !== 'Nova' ? `v${availableUpdate.remoteVersion}` : 'Nova'} disponível`
+                    : `Versão ${APP_VERSION} - Estável`}
+                </span>
+             </div>
+             <button
+               type="button"
+               disabled={isCheckingUpdate || isAndroidUpdating}
+               onClick={async () => {
+                 if (!navigator.onLine) {
+                   alert('Sem internet para verificar atualizações.');
+                   return;
+                 }
+                 const res = await refreshAvailableUpdate(androidGithubRepo || undefined, androidGithubBranch || undefined);
+                 if (res?.hasUpdate) {
+                   const nova = res.remoteVersion && res.remoteVersion !== 'Nova' ? `v${res.remoteVersion}` : 'uma nova atualização';
+                   alert(`Atualização disponível: ${nova} (sua versão atual: v${APP_VERSION}). Clique em atualizar para baixar.`);
+                 } else if (res?.ok) {
+                   alert(`Você já está na versão mais recente (v${APP_VERSION}).`);
+                 }
+               }}
+               className="text-[8px] font-black uppercase tracking-widest text-slate-400 hover:text-blue-600 transition-colors disabled:opacity-50"
+             >
+               {isCheckingUpdate ? 'Verificando versão...' : 'Verificar atualização'}
+             </button>
            </div>
            <p className="text-[8px] font-bold text-slate-300 uppercase tracking-widest leading-relaxed">
-              Se as novas funções não aparecerem,<br/>clique no botão abaixo para atualizar.
+              {availableUpdate?.hasUpdate
+                ? 'Há uma nova versão pronta para instalar.\nClique abaixo para atualizar sem perder seus dados.'
+                : 'Se as novas funções não aparecerem,\nclique no botão abaixo para atualizar.'}
            </p>
            <button 
+             disabled={isAndroidUpdating}
              onClick={async () => {
-               // App Windows (desktop): baixa a versão atual do site (Vercel) e reinicia
+               // App Windows (desktop): baixa a versão atual e reinicia
                const desktop = (window as any).lojasCloudDesktop;
                if (desktop?.forceUpdate) {
                  if (!navigator.onLine) { alert('Sem internet. Conecte-se para atualizar.'); return; }
                  if (!confirm('Baixar a versão mais recente do sistema e reiniciar o app? Seus dados não serão apagados.')) return;
                  const res = await desktop.forceUpdate();
-                 if (res?.ok) alert('Atualizado! O app vai reiniciar agora.');
+                 if (res?.ok) alert(`Atualizado${res?.version ? ` para v${res.version}` : ''}! O app vai reiniciar agora.`);
                  else alert('Não foi possível atualizar: ' + (res?.error || 'erro desconhecido'));
+                 return;
+               }
+               // App Android (APK): baixa os arquivos compilados diretamente da branch do GitHub
+               if (isAndroidApk) {
+                 if (!navigator.onLine) { alert('Sem internet. Conecte-se para atualizar.'); return; }
+                 const cfg = readAndroidUpdateConfig();
+                 const repo = (cfg?.githubRepo || androidGithubRepo || '').trim();
+                 const branch = (cfg?.githubBranch || androidGithubBranch || 'desktop-dist').trim() || 'desktop-dist';
+                 if (!repo || !repo.includes('/')) {
+                   setIsAndroidConfigOpen(true);
+                   return;
+                 }
+                 if (!confirm(`Baixar a versão mais recente da branch '${branch}' do GitHub (${repo}) e reiniciar o aplicativo? Seus dados não serão apagados.`)) return;
+                 runAndroidGithubUpdate(repo, branch, '');
                  return;
                }
                if ('serviceWorker' in navigator) {
@@ -2418,13 +2555,169 @@ const SettingsTab: React.FC<Props> = ({
                  window.location.reload();
                }
              }}
-             className="flex items-center gap-2 mx-auto px-4 py-2 text-slate-400 hover:text-blue-600 transition-colors"
+             className={`flex items-center gap-2 mx-auto px-4 py-2 rounded-xl transition-all disabled:opacity-60 ${
+               availableUpdate?.hasUpdate
+                 ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20 hover:bg-blue-700'
+                 : 'text-slate-400 hover:text-blue-600'
+             }`}
            >
-              <Download size={14} />
-              <span className="text-[9px] font-black uppercase tracking-widest">Forçar Atualização</span>
+              {isAndroidUpdating ? <RefreshCw size={14} className="animate-spin" /> : <Download size={14} />}
+              <span className="text-[9px] font-black uppercase tracking-widest">
+                {isAndroidUpdating
+                  ? 'Baixando Atualização do GitHub...'
+                  : availableUpdate?.hasUpdate && availableUpdate.remoteVersion && availableUpdate.remoteVersion !== 'Nova'
+                    ? `Atualizar para v${availableUpdate.remoteVersion}`
+                    : 'Forçar Atualização'}
+              </span>
            </button>
+           {isAndroidApk && (
+             <div className="space-y-1.5 pt-1">
+               {androidGithubRepo && (
+                 <p className="text-[9px] font-bold text-slate-400">
+                   GitHub APK: <span className="text-slate-600">{androidGithubRepo}</span> ({androidGithubBranch || 'desktop-dist'})
+                   {androidLastUpdate?.updatedAt ? ` • Atualizado em ${new Date(androidLastUpdate.updatedAt).toLocaleString('pt-BR')}` : ''}
+                 </p>
+               )}
+               <button
+                 type="button"
+                 onClick={() => {
+                   readAndroidUpdateConfig();
+                   setAndroidGithubToken('');
+                   setIsAndroidConfigOpen(true);
+                 }}
+                 className="inline-flex items-center gap-1.5 text-[9px] font-black uppercase tracking-widest text-blue-600 hover:underline"
+               >
+                 <GitBranch size={12} />
+                 {androidGithubRepo ? 'Configurar Branch GitHub (APK)' : 'Configurar Repositório GitHub (APK)'}
+               </button>
+             </div>
+           )}
         </div>
       </div>
+
+      {/* MODAL DE CONFIGURAÇÃO DE ATUALIZAÇÃO DO APK VIA GITHUB */}
+      {isAndroidConfigOpen && (
+        <div className="fixed inset-0 z-[120] bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-150">
+          <div className="bg-white w-full max-w-md rounded-3xl shadow-2xl border border-slate-100 overflow-hidden">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center">
+                  <GitBranch size={18} />
+                </div>
+                <div>
+                  <h3 className="text-sm font-black uppercase tracking-tight text-slate-800">Atualização APK via GitHub</h3>
+                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Atualiza o app sem gerar novo APK</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsAndroidConfigOpen(false)}
+                className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4 text-left">
+              <div>
+                <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-1.5">
+                  Repositório GitHub (usuario/repositorio)
+                </label>
+                <input
+                  type="text"
+                  value={androidGithubRepo}
+                  onChange={(e) => setAndroidGithubRepo(e.target.value)}
+                  placeholder="ex: seuusuario/seu-repositorio"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+                <p className="text-[10px] text-slate-400 mt-1 font-medium">
+                  Pode colar o link completo do GitHub ou apenas <span className="font-bold">usuario/repositorio</span>.
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-1.5">
+                  Branch de Build Publicada
+                </label>
+                <input
+                  type="text"
+                  value={androidGithubBranch}
+                  onChange={(e) => setAndroidGithubBranch(e.target.value)}
+                  placeholder="desktop-dist"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+                <p className="text-[10px] text-slate-400 mt-1 font-medium">
+                  Padrão: <span className="font-bold text-slate-600">desktop-dist</span> (branch gerada automaticamente ao dar push na main).
+                </p>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500">
+                    Token GitHub (Opcional - Repo Privado)
+                  </label>
+                  {androidHasToken && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        androidBridge?.setUpdateConfig?.(null, null, '__CLEAR__', null);
+                        setAndroidHasToken(false);
+                        setAndroidGithubToken('');
+                      }}
+                      className="text-[10px] font-black uppercase text-red-500 hover:underline"
+                    >
+                      Remover token salvo
+                    </button>
+                  )}
+                </div>
+                <input
+                  type="password"
+                  value={androidGithubToken}
+                  onChange={(e) => setAndroidGithubToken(e.target.value)}
+                  placeholder={androidHasToken ? 'Token salvo (digite para substituir)' : 'Deixe vazio se o repositório for público'}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+            </div>
+
+            <div className="px-6 py-4 bg-slate-50 border-t border-slate-100 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const cleanRepo = androidGithubRepo.trim();
+                  const cleanBranch = androidGithubBranch.trim() || 'desktop-dist';
+                  androidBridge?.setUpdateConfig?.(cleanRepo, cleanBranch, androidGithubToken.trim(), null);
+                  readAndroidUpdateConfig();
+                  setIsAndroidConfigOpen(false);
+                  refreshAvailableUpdate(cleanRepo, cleanBranch);
+                }}
+                className="px-4 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest text-slate-600 bg-white border border-slate-200 hover:bg-slate-100"
+              >
+                Salvar
+              </button>
+              <button
+                type="button"
+                disabled={isAndroidUpdating}
+                onClick={() => {
+                  const cleanRepo = androidGithubRepo.trim();
+                  const cleanBranch = androidGithubBranch.trim() || 'desktop-dist';
+                  if (!cleanRepo || !cleanRepo.includes('/')) {
+                    alert('Informe o repositório no formato usuario/repositorio.');
+                    return;
+                  }
+                  androidBridge?.setUpdateConfig?.(cleanRepo, cleanBranch, androidGithubToken.trim(), null);
+                  readAndroidUpdateConfig();
+                  runAndroidGithubUpdate(cleanRepo, cleanBranch, androidGithubToken.trim());
+                }}
+                className="px-4 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest text-white bg-blue-600 hover:bg-blue-700 flex items-center gap-1.5 disabled:opacity-60"
+              >
+                {isAndroidUpdating ? <RefreshCw size={13} className="animate-spin" /> : <Download size={13} />}
+                {isAndroidUpdating ? 'Atualizando...' : 'Salvar e Atualizar'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* MODAL DE CRÉDITOS DE IA */}
       <AICreditsModal

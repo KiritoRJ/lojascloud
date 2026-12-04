@@ -1,10 +1,10 @@
-
 package com.assistencia.app;
 
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
@@ -17,6 +17,7 @@ import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -27,20 +28,47 @@ import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
 
+import org.json.JSONObject;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class MainActivity extends AppCompatActivity {
+
+    private static final String TAG = "LojasCloudAPK";
+    private static final String PREFS_NAME = "lc_android_updater";
+    private static final String KEY_GITHUB_REPO = "github_repo";
+    private static final String KEY_GITHUB_BRANCH = "github_branch";
+    private static final String KEY_GITHUB_TOKEN = "github_token";
+    private static final String KEY_API_URL = "api_url";
 
     private WebView webView;
     private ValueCallback<Uri[]> mUploadMessage;
     private String mCameraPhotoPath;
     private static final int INPUT_FILE_REQUEST_CODE = 1;
     private static final int PERMISSION_REQUEST_CODE = 1001;
+    private final ExecutorService updateExecutor = Executors.newSingleThreadExecutor();
 
     @SuppressLint({"SetJavaScriptEnabled", "JavascriptInterface"})
     @Override
@@ -50,13 +78,21 @@ public class MainActivity extends AppCompatActivity {
 
         webView = findViewById(R.id.webview);
         WebSettings settings = webView.getSettings();
-        
+
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(true);
         settings.setAllowContentAccess(true);
         settings.setDatabaseEnabled(true);
         settings.setJavaScriptCanOpenWindowsAutomatically(true);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+
+        // Se já existir atualização baixada do GitHub, evita cache HTTP preso no WebView
+        if (hasLocalWebUpdate()) {
+            settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
+        } else {
+            settings.setCacheMode(WebSettings.LOAD_DEFAULT);
+        }
 
         // Ponte JavaScript para o App Nativo
         webView.addJavascriptInterface(new WebAppInterface(), "AndroidBridge");
@@ -64,7 +100,105 @@ public class MainActivity extends AppCompatActivity {
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                return false; 
+                Uri uri = request.getUrl();
+                String host = uri.getHost();
+                String baseHost = getEffectiveBaseUri().getHost();
+                if (host != null && baseHost != null && !host.equalsIgnoreCase(baseHost)) {
+                    // Links externos (WhatsApp, Mercado Pago, etc.) abrem fora se forem esquemas externos
+                    String scheme = uri.getScheme();
+                    if (scheme != null && !scheme.equals("http") && !scheme.equals("https")) {
+                        try {
+                            startActivity(new Intent(Intent.ACTION_VIEW, uri));
+                            return true;
+                        } catch (Exception ignored) {}
+                    }
+                }
+                return false;
+            }
+
+            @Nullable
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                try {
+                    if (!hasLocalWebUpdate()) {
+                        return super.shouldInterceptRequest(view, request);
+                    }
+
+                    String method = request.getMethod();
+                    if (method != null && !method.equalsIgnoreCase("GET") && !method.equalsIgnoreCase("HEAD")) {
+                        return super.shouldInterceptRequest(view, request);
+                    }
+
+                    Uri reqUri = request.getUrl();
+                    String reqHost = reqUri.getHost();
+                    String baseHost = getEffectiveBaseUri().getHost();
+                    if (reqHost == null || baseHost == null || !reqHost.equalsIgnoreCase(baseHost)) {
+                        return super.shouldInterceptRequest(view, request);
+                    }
+
+                    String path = reqUri.getPath();
+                    if (path == null) path = "/";
+
+                    // Rotas /api/* continuam indo direto para o servidor remoto
+                    if (path.startsWith("/api/")) {
+                        return super.shouldInterceptRequest(view, request);
+                    }
+
+                    // Desativa Service Worker antigo para que o cache PWA nunca sobreponha os arquivos baixados do GitHub
+                    if (path.equals("/sw.js")) {
+                        String unregisterSw =
+                            "self.addEventListener('install', function() { self.skipWaiting(); });\n" +
+                            "self.addEventListener('activate', function(e) { e.waitUntil(self.registration.unregister()); });";
+                        Map<String, String> headers = noCacheHeaders();
+                        return new WebResourceResponse(
+                            "application/javascript",
+                            "UTF-8",
+                            200,
+                            "OK",
+                            headers,
+                            new ByteArrayInputStream(unregisterSw.getBytes(StandardCharsets.UTF_8))
+                        );
+                    }
+
+                    File updateDir = getWebUpdateDir();
+                    String rel = path.replaceAll("^/+", "");
+                    if (rel.contains("..")) {
+                        return super.shouldInterceptRequest(view, request);
+                    }
+                    if (rel.isEmpty()) {
+                        rel = "index.html";
+                    }
+
+                    File target = new File(updateDir, rel);
+                    if (!target.exists() || target.isDirectory()) {
+                        // Fallback SPA para rotas internas como /vendas, /acompanhamento/..., etc.
+                        if (!rel.contains(".")) {
+                            target = new File(updateDir, "index.html");
+                        } else {
+                            return super.shouldInterceptRequest(view, request);
+                        }
+                    }
+
+                    String canonicalDir = updateDir.getCanonicalPath();
+                    String canonicalTarget = target.getCanonicalPath();
+                    if (!canonicalTarget.startsWith(canonicalDir) || !target.exists()) {
+                        return super.shouldInterceptRequest(view, request);
+                    }
+
+                    String mime = guessMimeType(target.getName());
+                    Map<String, String> headers = noCacheHeaders();
+                    return new WebResourceResponse(
+                        mime,
+                        "UTF-8",
+                        200,
+                        "OK",
+                        headers,
+                        new FileInputStream(target)
+                    );
+                } catch (Exception e) {
+                    Log.e(TAG, "Erro ao servir arquivo local atualizado", e);
+                    return super.shouldInterceptRequest(view, request);
+                }
             }
         });
 
@@ -105,23 +239,538 @@ public class MainActivity extends AppCompatActivity {
             }
         });
 
-        // Aponta para o endereço do seu app web
-        webView.loadUrl("https://lovely-empanada-d13b49.netlify.app/");
+        // Carrega a URL base configurada (os arquivos estáticos são interceptados de web-update/ quando houver atualização do GitHub)
+        webView.loadUrl(getEffectiveBaseUrl());
         checkAndRequestPermissions();
+    }
+
+    private SharedPreferences getUpdaterPrefs() {
+        return getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+    }
+
+    private String normalizeGithubRepo(String raw) {
+        if (raw == null) return "";
+        String r = raw.trim()
+            .replaceAll("(?i)^(?:https?://)?(?:www\\.)?github\\.com/", "")
+            .replaceAll("(?i)\\.git$", "")
+            .replaceAll("/+$", "");
+        String[] parts = r.split("/");
+        if (parts.length >= 2) {
+            return parts[0] + "/" + parts[1];
+        }
+        return r;
+    }
+
+    private String normalizeBranch(String raw) {
+        if (raw == null || raw.trim().isEmpty()) return "desktop-dist";
+        return raw.trim().replaceAll("^/+|/+$", "");
+    }
+
+    private String getEffectiveRepo() {
+        String saved = getUpdaterPrefs().getString(KEY_GITHUB_REPO, "");
+        if (saved != null && !saved.trim().isEmpty()) return normalizeGithubRepo(saved);
+        return normalizeGithubRepo(BuildConfig.LC_GITHUB_REPO);
+    }
+
+    private String getEffectiveBranch() {
+        String saved = getUpdaterPrefs().getString(KEY_GITHUB_BRANCH, "");
+        if (saved != null && !saved.trim().isEmpty()) return normalizeBranch(saved);
+        return normalizeBranch(BuildConfig.LC_GITHUB_BRANCH);
+    }
+
+    private String getEffectiveToken() {
+        String saved = getUpdaterPrefs().getString(KEY_GITHUB_TOKEN, "");
+        if (saved != null && !saved.trim().isEmpty()) return saved.trim();
+        return BuildConfig.LC_GITHUB_TOKEN != null ? BuildConfig.LC_GITHUB_TOKEN.trim() : "";
+    }
+
+    private String getEffectiveBaseUrl() {
+        String saved = getUpdaterPrefs().getString(KEY_API_URL, "");
+        String raw = (saved != null && !saved.trim().isEmpty()) ? saved.trim() : BuildConfig.LC_UPDATE_URL;
+        if (raw == null || raw.trim().isEmpty()) {
+            return "https://appassets.androidplatform.net/";
+        }
+        String u = raw.trim();
+        if (!u.matches("(?i)^https?://.*")) {
+            u = "https://" + u;
+        }
+        if (!u.endsWith("/")) {
+            u = u + "/";
+        }
+        return u;
+    }
+
+    private Uri getEffectiveBaseUri() {
+        return Uri.parse(getEffectiveBaseUrl());
+    }
+
+    private File getWebUpdateDir() {
+        return new File(getFilesDir(), "web-update");
+    }
+
+    private boolean hasLocalWebUpdate() {
+        File dir = getWebUpdateDir();
+        return new File(dir, "index.html").exists();
+    }
+
+    private Map<String, String> noCacheHeaders() {
+        Map<String, String> headers = new HashMap<>();
+        headers.put("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
+        headers.put("Pragma", "no-cache");
+        headers.put("Expires", "0");
+        headers.put("Access-Control-Allow-Origin", "*");
+        return headers;
+    }
+
+    private String guessMimeType(String fileName) {
+        String lower = fileName.toLowerCase(Locale.ROOT);
+        if (lower.endsWith(".html") || lower.endsWith(".htm")) return "text/html";
+        if (lower.endsWith(".js") || lower.endsWith(".mjs") || lower.endsWith(".cjs")) return "application/javascript";
+        if (lower.endsWith(".css")) return "text/css";
+        if (lower.endsWith(".svg")) return "image/svg+xml";
+        if (lower.endsWith(".png")) return "image/png";
+        if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+        if (lower.endsWith(".webp")) return "image/webp";
+        if (lower.endsWith(".ico")) return "image/x-icon";
+        if (lower.endsWith(".json") || lower.endsWith(".webmanifest")) return "application/json";
+        if (lower.endsWith(".woff2")) return "font/woff2";
+        if (lower.endsWith(".woff")) return "font/woff";
+        if (lower.endsWith(".ttf")) return "font/ttf";
+        if (lower.endsWith(".wasm")) return "application/wasm";
+        return "application/octet-stream";
+    }
+
+    private byte[] downloadBytes(String urlStr, String token) throws IOException {
+        HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
+        conn.setConnectTimeout(20000);
+        conn.setReadTimeout(60000);
+        conn.setUseCaches(false);
+        conn.setRequestProperty("Cache-Control", "no-cache");
+        conn.setRequestProperty("User-Agent", "LojasCloud-Android-APK");
+        if (token != null && !token.isEmpty()) {
+            conn.setRequestProperty("Authorization", "token " + token);
+        }
+        int status = conn.getResponseCode();
+        if (status < 200 || status >= 300) {
+            throw new IOException("HTTP " + status);
+        }
+        try (InputStream in = conn.getInputStream();
+             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            byte[] buf = new byte[8192];
+            int len;
+            while ((len = in.read(buf)) != -1) {
+                out.write(buf, 0, len);
+            }
+            return out.toByteArray();
+        } finally {
+            conn.disconnect();
+        }
+    }
+
+    private void deleteRecursive(File file) {
+        if (file == null || !file.exists()) return;
+        if (file.isDirectory()) {
+            File[] children = file.listFiles();
+            if (children != null) {
+                for (File child : children) {
+                    deleteRecursive(child);
+                }
+            }
+        }
+        //noinspection ResultOfMethodCallIgnored
+        file.delete();
+    }
+
+    private void dispatchUpdateResultToWeb(JSONObject payload) {
+        final String json = payload.toString();
+        runOnUiThread(() -> {
+            if (webView == null) return;
+            try {
+                boolean ok = payload.optBoolean("ok", false);
+                if (ok) {
+                    webView.getSettings().setCacheMode(WebSettings.LOAD_NO_CACHE);
+                    webView.clearCache(true);
+                }
+                String js =
+                    "(function(){" +
+                    "var res=" + json + ";" +
+                    "var finish=function(){" +
+                    "  if(typeof window.__onAndroidUpdateResult==='function'){window.__onAndroidUpdateResult(res);}" +
+                    "  else if(res.ok){window.location.reload();}" +
+                    "};" +
+                    "if(res.ok){" +
+                    "  var jobs=[];" +
+                    "  if('serviceWorker' in navigator && navigator.serviceWorker.getRegistrations){" +
+                    "    jobs.push(navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister();}));}).catch(function(){}));" +
+                    "  }" +
+                    "  if(window.caches && caches.keys){" +
+                    "    jobs.push(caches.keys().then(function(ks){return Promise.all(ks.map(function(k){return caches.delete(k);}));}).catch(function(){}));" +
+                    "  }" +
+                    "  Promise.all(jobs).then(finish, finish);" +
+                    "}else{finish();}" +
+                    "})();";
+                webView.evaluateJavascript(js, null);
+            } catch (Exception e) {
+                Log.e(TAG, "Erro ao notificar WebView sobre atualização", e);
+            }
+        });
+    }
+
+    private void dispatchUpdateCheckToWeb(JSONObject payload) {
+        final String json = payload.toString();
+        runOnUiThread(() -> {
+            if (webView == null) return;
+            try {
+                String js = "(function(){ if(typeof window.__onAndroidUpdateCheck==='function'){ window.__onAndroidUpdateCheck(" + json + "); } })();";
+                webView.evaluateJavascript(js, null);
+            } catch (Exception e) {
+                Log.e(TAG, "Erro ao notificar WebView sobre verificação de versão", e);
+            }
+        });
+    }
+
+    private String sha256Hex(byte[] data) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] digest = md.digest(data);
+            StringBuilder sb = new StringBuilder(digest.length * 2);
+            for (byte b : digest) {
+                sb.append(String.format(Locale.US, "%02x", b));
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            return String.valueOf(data != null ? data.length : 0);
+        }
     }
 
     public class WebAppInterface {
         @JavascriptInterface
         public void shareFile(String base64Data, String fileName, String mimeType) {
-            runOnUiThread(() -> {
-                saveAndShare(base64Data, fileName, mimeType);
-            });
+            runOnUiThread(() -> saveAndShare(base64Data, fileName, mimeType));
         }
-        
+
         @JavascriptInterface
         public void downloadPdf(String base64Data) {
-            runOnUiThread(() -> {
-                saveAndShare(base64Data, "Recibo_" + System.currentTimeMillis() + ".pdf", "application/pdf");
+            runOnUiThread(() -> saveAndShare(base64Data, "Recibo_" + System.currentTimeMillis() + ".pdf", "application/pdf"));
+        }
+
+        @JavascriptInterface
+        public String getUpdateConfig() {
+            try {
+                JSONObject obj = new JSONObject();
+                obj.put("isAndroid", true);
+                obj.put("githubRepo", getEffectiveRepo());
+                obj.put("githubBranch", getEffectiveBranch());
+                obj.put("hasToken", !getEffectiveToken().isEmpty());
+                obj.put("apiUrl", getEffectiveBaseUrl());
+                obj.put("hasLocalUpdate", hasLocalWebUpdate());
+                File metaFile = new File(getWebUpdateDir(), "_update.json");
+                if (metaFile.exists()) {
+                    try (FileInputStream fis = new FileInputStream(metaFile);
+                         ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
+                        byte[] buf = new byte[2048];
+                        int r;
+                        while ((r = fis.read(buf)) != -1) {
+                            baos.write(buf, 0, r);
+                        }
+                        obj.put("lastUpdate", new JSONObject(new String(baos.toByteArray(), StandardCharsets.UTF_8)));
+                    } catch (Exception ignored) {}
+                }
+                return obj.toString();
+            } catch (Exception e) {
+                return "{\"isAndroid\":true}";
+            }
+        }
+
+        @JavascriptInterface
+        public void setUpdateConfig(String repo, String branch, String token, String apiUrl) {
+            SharedPreferences.Editor ed = getUpdaterPrefs().edit();
+            if (repo != null) ed.putString(KEY_GITHUB_REPO, normalizeGithubRepo(repo));
+            if (branch != null) ed.putString(KEY_GITHUB_BRANCH, normalizeBranch(branch));
+            if (token != null) {
+                if ("__CLEAR__".equals(token)) {
+                    ed.remove(KEY_GITHUB_TOKEN);
+                } else if (!token.trim().isEmpty()) {
+                    ed.putString(KEY_GITHUB_TOKEN, token.trim());
+                }
+            }
+            if (apiUrl != null) {
+                ed.putString(KEY_API_URL, apiUrl.trim());
+            }
+            ed.apply();
+        }
+
+        @JavascriptInterface
+        public void forceUpdateFromGithub(String repoInput, String branchInput, String tokenInput) {
+            updateExecutor.execute(() -> {
+                JSONObject result = new JSONObject();
+                try {
+                    String repo = (repoInput != null && !repoInput.trim().isEmpty())
+                        ? normalizeGithubRepo(repoInput)
+                        : getEffectiveRepo();
+                    String branch = (branchInput != null && !branchInput.trim().isEmpty())
+                        ? normalizeBranch(branchInput)
+                        : getEffectiveBranch();
+                    String token = (tokenInput != null && !tokenInput.trim().isEmpty())
+                        ? tokenInput.trim()
+                        : getEffectiveToken();
+
+                    if (repo.isEmpty() || !repo.contains("/")) {
+                        result.put("ok", false);
+                        result.put("needsConfig", true);
+                        result.put("error", "Repositório GitHub não configurado. Informe no formato usuario/repositorio.");
+                        dispatchUpdateResultToWeb(result);
+                        return;
+                    }
+
+                    // Salva repositório e branch para os próximos cliques em Forçar Atualização
+                    SharedPreferences.Editor ed = getUpdaterPrefs().edit();
+                    ed.putString(KEY_GITHUB_REPO, repo);
+                    ed.putString(KEY_GITHUB_BRANCH, branch);
+                    if (tokenInput != null && !tokenInput.trim().isEmpty()) {
+                        ed.putString(KEY_GITHUB_TOKEN, tokenInput.trim());
+                    }
+                    ed.apply();
+
+                    String rawBase = "https://raw.githubusercontent.com/" + repo + "/" + branch;
+                    String swText;
+                    try {
+                        byte[] swBytes = downloadBytes(rawBase + "/sw.js?t=" + System.currentTimeMillis(), token);
+                        swText = new String(swBytes, StandardCharsets.UTF_8);
+                    } catch (IOException swErr) {
+                        result.put("ok", false);
+                        result.put("error", "Não foi possível baixar sw.js da branch '" + branch + "' em '" + repo + "' (" + swErr.getMessage() + "). Verifique se a Action do GitHub já publicou os arquivos nessa branch.");
+                        dispatchUpdateResultToWeb(result);
+                        return;
+                    }
+
+                    if (!swText.contains("precacheAndRoute")) {
+                        result.put("ok", false);
+                        result.put("error", "O arquivo sw.js encontrado na branch '" + branch + "' não contém a build compilada do sistema. Aponte para a branch de build (ex: desktop-dist).");
+                        dispatchUpdateResultToWeb(result);
+                        return;
+                    }
+
+                    Set<String> files = new LinkedHashSet<>();
+                    files.add("index.html");
+                    files.add("sw.js");
+
+                    Matcher mUrl = Pattern.compile("url\\s*:\\s*[\"']([^\"']+)[\"']").matcher(swText);
+                    while (mUrl.find()) {
+                        files.add(mUrl.group(1));
+                    }
+                    Matcher mImp = Pattern.compile("importScripts\\(\\s*[\"']([^\"']+)[\"']\\s*\\)").matcher(swText);
+                    while (mImp.find()) {
+                        files.add(mImp.group(1));
+                    }
+
+                    Set<String> optional = new HashSet<>();
+                    files.add("manifest.webmanifest");
+                    optional.add("manifest.webmanifest");
+                    files.add("icon.svg");
+                    optional.add("icon.svg");
+                    files.add("version.json");
+                    optional.add("version.json");
+
+                    File tmpDir = new File(getFilesDir(), "web-update-tmp");
+                    File oldDir = new File(getFilesDir(), "web-update-old");
+                    File finalDir = getWebUpdateDir();
+
+                    deleteRecursive(tmpDir);
+                    if (!tmpDir.mkdirs()) {
+                        throw new IOException("Não foi possível criar pasta temporária de atualização.");
+                    }
+
+                    String tmpCanonical = tmpDir.getCanonicalPath();
+                    int count = 0;
+                    JSONObject remoteVersionMeta = null;
+
+                    for (String rawRel : files) {
+                        String rel = rawRel.replaceAll("^\\.?/+", "");
+                        if (rel.isEmpty() || rel.contains("..") || rel.matches("^[a-zA-Z]+:.*")) {
+                            continue;
+                        }
+                        File dest = new File(tmpDir, rel);
+                        if (!dest.getCanonicalPath().startsWith(tmpCanonical)) {
+                            continue;
+                        }
+                        byte[] data;
+                        try {
+                            data = downloadBytes(rawBase + "/" + rel + "?t=" + System.currentTimeMillis(), token);
+                        } catch (IOException dlErr) {
+                            if (optional.contains(rel)) continue;
+                            throw new IOException("Falha ao baixar " + rel + " (" + dlErr.getMessage() + ")");
+                        }
+
+                        if (data.length == 0) {
+                            throw new IOException("Arquivo vazio recebido do GitHub: " + rel);
+                        }
+                        if (rel.matches("(?i).*\\.(js|mjs|cjs|css)$")) {
+                            String head = new String(data, 0, Math.min(data.length, 32), StandardCharsets.UTF_8).toLowerCase(Locale.ROOT);
+                            if (head.contains("<!doctype")) {
+                                throw new IOException("Resposta inválida ao baixar " + rel);
+                            }
+                        }
+                        if ("version.json".equals(rel)) {
+                            try {
+                                remoteVersionMeta = new JSONObject(new String(data, StandardCharsets.UTF_8));
+                            } catch (Exception ignored) {}
+                        }
+
+                        File parent = dest.getParentFile();
+                        if (parent != null && !parent.exists()) {
+                            //noinspection ResultOfMethodCallIgnored
+                            parent.mkdirs();
+                        }
+                        try (FileOutputStream fos = new FileOutputStream(dest)) {
+                            fos.write(data);
+                        }
+                        count++;
+                    }
+
+                    if (!new File(tmpDir, "index.html").exists()) {
+                        throw new IOException("index.html não foi baixado.");
+                    }
+
+                    JSONObject meta = new JSONObject();
+                    meta.put("repo", repo);
+                    meta.put("branch", branch);
+                    meta.put("source", rawBase);
+                    meta.put("files", count);
+                    meta.put("swHash", sha256Hex(swText.getBytes(StandardCharsets.UTF_8)));
+                    if (remoteVersionMeta != null) {
+                        meta.put("remoteVersion", remoteVersionMeta.optString("version", ""));
+                        meta.put("remoteBuildId", remoteVersionMeta.optString("buildId", ""));
+                        meta.put("remoteBuiltAt", remoteVersionMeta.optString("builtAt", ""));
+                    }
+                    meta.put("updatedAt", new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).format(new Date()));
+                    try (FileOutputStream fos = new FileOutputStream(new File(tmpDir, "_update.json"))) {
+                        fos.write(meta.toString().getBytes(StandardCharsets.UTF_8));
+                    }
+
+                    deleteRecursive(oldDir);
+                    boolean backedUp = false;
+                    if (finalDir.exists()) {
+                        backedUp = finalDir.renameTo(oldDir);
+                        if (!backedUp) {
+                            deleteRecursive(finalDir);
+                        }
+                    }
+                    if (!tmpDir.renameTo(finalDir)) {
+                        if (backedUp && oldDir.exists()) {
+                            //noinspection ResultOfMethodCallIgnored
+                            oldDir.renameTo(finalDir);
+                        }
+                        throw new IOException("Falha ao aplicar nova versão na pasta do aplicativo.");
+                    }
+                    deleteRecursive(oldDir);
+
+                    result.put("ok", true);
+                    result.put("files", count);
+                    result.put("repo", repo);
+                    result.put("branch", branch);
+                    if (remoteVersionMeta != null && !remoteVersionMeta.optString("version", "").isEmpty()) {
+                        result.put("version", remoteVersionMeta.optString("version", ""));
+                    }
+                    dispatchUpdateResultToWeb(result);
+                } catch (Exception e) {
+                    Log.e(TAG, "Erro na atualização OTA Android", e);
+                    try {
+                        result.put("ok", false);
+                        result.put("error", e.getMessage() != null ? e.getMessage() : "Erro desconhecido ao atualizar");
+                    } catch (Exception ignored) {}
+                    dispatchUpdateResultToWeb(result);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void checkGithubUpdate(String repoInput, String branchInput, String tokenInput, String currentVersion, String currentBuildId) {
+            updateExecutor.execute(() -> {
+                JSONObject result = new JSONObject();
+                try {
+                    String repo = (repoInput != null && !repoInput.trim().isEmpty())
+                        ? normalizeGithubRepo(repoInput)
+                        : getEffectiveRepo();
+                    String branch = (branchInput != null && !branchInput.trim().isEmpty())
+                        ? normalizeBranch(branchInput)
+                        : getEffectiveBranch();
+                    String token = (tokenInput != null && !tokenInput.trim().isEmpty())
+                        ? tokenInput.trim()
+                        : getEffectiveToken();
+
+                    if (repo.isEmpty() || !repo.contains("/")) {
+                        result.put("ok", false);
+                        result.put("hasUpdate", false);
+                        result.put("needsConfig", true);
+                        dispatchUpdateCheckToWeb(result);
+                        return;
+                    }
+
+                    String rawBase = "https://raw.githubusercontent.com/" + repo + "/" + branch;
+                    String curVer = currentVersion != null ? currentVersion.trim() : "";
+                    String curId = currentBuildId != null ? currentBuildId.trim() : "";
+
+                    try {
+                        byte[] verBytes = downloadBytes(rawBase + "/version.json?t=" + System.currentTimeMillis(), token);
+                        JSONObject remoteMeta = new JSONObject(new String(verBytes, StandardCharsets.UTF_8));
+                        String remoteVersion = remoteMeta.optString("version", "").trim();
+                        String remoteBuildId = remoteMeta.optString("buildId", "").trim();
+                        String remoteBuiltAt = remoteMeta.optString("builtAt", "").trim();
+
+                        boolean hasUpdate = (!remoteVersion.isEmpty() && !remoteVersion.equals(curVer))
+                            || (!remoteBuildId.isEmpty() && !curId.isEmpty() && !remoteBuildId.equals(curId));
+
+                        result.put("ok", true);
+                        result.put("hasUpdate", hasUpdate);
+                        result.put("remoteVersion", remoteVersion);
+                        result.put("remoteBuildId", remoteBuildId);
+                        result.put("remoteBuiltAt", remoteBuiltAt);
+                        result.put("repo", repo);
+                        result.put("branch", branch);
+                        dispatchUpdateCheckToWeb(result);
+                        return;
+                    } catch (Exception ignored) {
+                        // Fallback caso a branch ainda não tenha version.json publicado
+                    }
+
+                    byte[] swBytes = downloadBytes(rawBase + "/sw.js?t=" + System.currentTimeMillis(), token);
+                    String swText = new String(swBytes, StandardCharsets.UTF_8);
+                    if (!swText.contains("precacheAndRoute")) {
+                        result.put("ok", false);
+                        result.put("hasUpdate", false);
+                        dispatchUpdateCheckToWeb(result);
+                        return;
+                    }
+
+                    String remoteSwHash = sha256Hex(swBytes);
+                    String localSwHash = "";
+                    File localSwFile = new File(getWebUpdateDir(), "sw.js");
+                    if (localSwFile.exists()) {
+                        try (FileInputStream fis = new FileInputStream(localSwFile);
+                             ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
+                            byte[] buf = new byte[4096];
+                            int r;
+                            while ((r = fis.read(buf)) != -1) baos.write(buf, 0, r);
+                            localSwHash = sha256Hex(baos.toByteArray());
+                        } catch (Exception ignored) {}
+                    }
+
+                    boolean hasUpdate = localSwHash.isEmpty() || !remoteSwHash.equals(localSwHash);
+                    result.put("ok", true);
+                    result.put("hasUpdate", hasUpdate);
+                    result.put("remoteVersion", hasUpdate ? "Nova" : curVer);
+                    result.put("repo", repo);
+                    result.put("branch", branch);
+                    dispatchUpdateCheckToWeb(result);
+                } catch (Exception e) {
+                    try {
+                        result.put("ok", false);
+                        result.put("hasUpdate", false);
+                        result.put("error", e.getMessage() != null ? e.getMessage() : "Erro ao verificar atualização");
+                    } catch (Exception ignored) {}
+                    dispatchUpdateCheckToWeb(result);
+                }
             });
         }
     }
@@ -135,13 +784,13 @@ public class MainActivity extends AppCompatActivity {
             fos.close();
 
             Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".provider", file);
-            
+
             // Usamos ACTION_SEND para que o WhatsApp e outros apps apareçam como opção direta
             Intent shareIntent = new Intent(Intent.ACTION_SEND);
             shareIntent.setType(mimeType);
             shareIntent.putExtra(Intent.EXTRA_STREAM, uri);
             shareIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            
+
             startActivity(Intent.createChooser(shareIntent, "Enviar Recibo via..."));
         } catch (Exception e) {
             Toast.makeText(this, "Erro ao processar arquivo: " + e.getMessage(), Toast.LENGTH_SHORT).show();
@@ -192,5 +841,11 @@ public class MainActivity extends AppCompatActivity {
     public void onBackPressed() {
         if (webView.canGoBack()) webView.goBack();
         else super.onBackPressed();
+    }
+
+    @Override
+    protected void onDestroy() {
+        updateExecutor.shutdownNow();
+        super.onDestroy();
     }
 }

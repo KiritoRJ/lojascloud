@@ -149,7 +149,8 @@ async function downloadSiteUpdate() {
   for (const m of sw.matchAll(/url:\s*"([^"]+)"/g)) files.add(m[1]);
   for (const m of sw.matchAll(/importScripts\(\s*"([^"]+)"/g)) files.add(m[1]);
   files.add('manifest.webmanifest');
-  const optional = new Set(['manifest.webmanifest']);
+  files.add('version.json');
+  const optional = new Set(['manifest.webmanifest', 'version.json']);
   if (src.kind === 'github') {
     // backend (server.cjs) e página legada publicados pela rotina do GitHub
     for (const f of ['_server/server.cjs', '_server/legacy-ipad1.html']) { files.add(f); optional.add(f); }
@@ -160,12 +161,13 @@ async function downloadSiteUpdate() {
   fs.mkdirSync(tmp, { recursive: true });
 
   let count = 0;
+  let remoteMeta = null;
   for (let rel of files) {
     rel = rel.replace(/^\.?\//, '');
     if (!rel || rel.includes('..') || /^[a-z]+:/i.test(rel)) continue; // segurança
     const dest = path.join(tmp, rel);
     if (!dest.startsWith(tmp)) continue;
-    const r = await fetch(`${base}/${rel}`, { headers: src.headers, cache: 'no-store', signal: AbortSignal.timeout(120000) });
+    const r = await fetch(`${base}/${rel}?t=${Date.now()}`, { headers: src.headers, cache: 'no-store', signal: AbortSignal.timeout(120000) });
     if (!r.ok) {
       if (optional.has(rel)) continue; // opcional
       throw new Error(`Falha ao baixar ${rel} (HTTP ${r.status})`);
@@ -176,6 +178,9 @@ async function downloadSiteUpdate() {
     if (/\.(js|cjs|css)$/i.test(rel) && buf.subarray(0, 15).toString().toLowerCase().includes('<!doctype')) {
       throw new Error(`O site devolveu uma página no lugar de ${rel}.`);
     }
+    if (rel === 'version.json') {
+      try { remoteMeta = JSON.parse(buf.toString('utf8')); } catch (_) {}
+    }
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.writeFileSync(dest, buf);
     count++;
@@ -183,7 +188,15 @@ async function downloadSiteUpdate() {
   if (!fs.existsSync(path.join(tmp, 'index.html'))) throw new Error('index.html não foi baixado.');
 
   fs.writeFileSync(path.join(tmp, '_update.json'), JSON.stringify({
-    baseVersion: app.getVersion(), source: base, kind: src.kind, proxy: src.proxy, updatedAt: new Date().toISOString(), files: count,
+    baseVersion: app.getVersion(),
+    source: base,
+    kind: src.kind,
+    proxy: src.proxy,
+    updatedAt: new Date().toISOString(),
+    files: count,
+    remoteVersion: remoteMeta && remoteMeta.version ? remoteMeta.version : null,
+    remoteBuildId: remoteMeta && remoteMeta.buildId ? remoteMeta.buildId : null,
+    swLength: sw.length,
   }));
 
   // troca atômica: só substitui a versão atual depois de tudo baixado com sucesso
@@ -191,7 +204,7 @@ async function downloadSiteUpdate() {
   if (fs.existsSync(UPDATE_DIR())) fs.renameSync(UPDATE_DIR(), UPDATE_OLD());
   fs.renameSync(tmp, UPDATE_DIR());
   rmrf(UPDATE_OLD());
-  return count;
+  return { count, remoteVersion: remoteMeta && remoteMeta.version ? remoteMeta.version : null };
 }
 
 ipcMain.handle('lc:info', () => {
@@ -200,14 +213,47 @@ ipcMain.handle('lc:info', () => {
   return { appVersion: app.getVersion(), updateSource: (getSource() || {}).base || null, lastUpdate: meta };
 });
 
+ipcMain.handle('lc:check-update', async (_event, currentVersion, currentBuildId) => {
+  try {
+    const src = getSource();
+    if (!src) return { ok: false, hasUpdate: false, error: 'Origem não configurada' };
+    try {
+      const text = await fetchText(`${src.base}/version.json?t=${Date.now()}`, src.headers);
+      const data = JSON.parse(text);
+      const remoteVersion = String(data.version || '').trim();
+      const remoteBuildId = String(data.buildId || '').trim();
+      const hasUpdate = Boolean(
+        (remoteVersion && currentVersion && remoteVersion !== currentVersion) ||
+        (remoteBuildId && currentBuildId && remoteBuildId !== currentBuildId)
+      );
+      return {
+        ok: true,
+        hasUpdate,
+        remoteVersion: remoteVersion || null,
+        remoteBuildId: remoteBuildId || null,
+        remoteBuiltAt: data.builtAt || null,
+        source: src.base,
+      };
+    } catch (_) {
+      const sw = await fetchText(`${src.base}/sw.js?t=${Date.now()}`, src.headers);
+      let localSw = '';
+      try { localSw = fs.readFileSync(path.join(UPDATE_DIR(), 'sw.js'), 'utf8'); } catch (_) {}
+      const hasUpdate = Boolean(sw.includes('precacheAndRoute') && localSw && sw !== localSw);
+      return { ok: true, hasUpdate, remoteVersion: hasUpdate ? 'Nova' : currentVersion, source: src.base };
+    }
+  } catch (err) {
+    return { ok: false, hasUpdate: false, error: err && err.message ? err.message : String(err) };
+  }
+});
+
 ipcMain.handle('lc:force-update', async () => {
   try {
-    const count = await downloadSiteUpdate();
+    const res = await downloadSiteUpdate();
     // limpa só o cache de arquivos antigos (service worker); IndexedDB e login ficam intactos
     await session.defaultSession.clearStorageData({ storages: ['serviceworkers', 'cachestorage'] });
     await session.defaultSession.clearCache();
     setTimeout(() => { app.relaunch(); app.exit(0); }, 800);
-    return { ok: true, files: count };
+    return { ok: true, files: res.count, version: res.remoteVersion };
   } catch (err) {
     return { ok: false, error: err && err.message ? err.message : String(err) };
   }

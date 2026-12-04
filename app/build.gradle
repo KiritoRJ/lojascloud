@@ -3,9 +3,35 @@ plugins {
     id 'com.android.application'
 }
 
+def loadEnvProps = {
+    def props = new Properties()
+    def envFile = rootProject.file('.env')
+    if (envFile.exists()) {
+        envFile.eachLine('UTF-8') { line ->
+            def trimmed = line.trim()
+            if (trimmed && !trimmed.startsWith('#') && trimmed.contains('=')) {
+                def idx = trimmed.indexOf('=')
+                def k = trimmed.substring(0, idx).trim()
+                def v = trimmed.substring(idx + 1).trim().replaceAll(/^["']|["']$/, '')
+                props.setProperty(k, v)
+            }
+        }
+    }
+    return props
+}
+def envProps = loadEnvProps()
+def lcGithubRepo = (project.findProperty('LC_GITHUB_REPO') ?: envProps.getProperty('LC_GITHUB_REPO', '')).toString().replace('"', '\\"')
+def lcGithubBranch = (project.findProperty('LC_GITHUB_BRANCH') ?: envProps.getProperty('LC_GITHUB_BRANCH', 'desktop-dist')).toString().replace('"', '\\"')
+def lcGithubToken = (project.findProperty('LC_GITHUB_TOKEN') ?: envProps.getProperty('LC_GITHUB_TOKEN', '')).toString().replace('"', '\\"')
+def lcUpdateUrl = (project.findProperty('LC_UPDATE_URL') ?: envProps.getProperty('LC_UPDATE_URL', 'https://lovely-empanada-d13b49.netlify.app/')).toString().replace('"', '\\"')
+
 android {
     namespace 'com.assistencia.app'
     compileSdk 34
+
+    buildFeatures {
+        buildConfig true
+    }
 
     defaultConfig {
         applicationId "com.assistencia.app"
@@ -14,6 +40,11 @@ android {
         versionCode 1
         versionName "1.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+
+        buildConfigField "String", "LC_GITHUB_REPO", "\"${lcGithubRepo}\""
+        buildConfigField "String", "LC_GITHUB_BRANCH", "\"${lcGithubBranch}\""
+        buildConfigField "String", "LC_GITHUB_TOKEN", "\"${lcGithubToken}\""
+        buildConfigField "String", "LC_UPDATE_URL", "\"${lcUpdateUrl}\""
     }
 
     buildTypes {

@@ -1282,7 +1282,16 @@ export class OnlineDB {
       sellerName: d.seller_name,
       sellerId: d.seller_id,
       transactionId: d.transaction_id,
-      isDeleted: d.is_deleted || false
+      isDeleted: d.is_deleted || false,
+      notes: d.notes || (() => {
+        try {
+          if (typeof window === 'undefined' || !d.transaction_id) return undefined;
+          const map = JSON.parse(localStorage.getItem(`sale_receipt_notes_${d.tenant_id || 'global'}`) || '{}');
+          return map[d.transaction_id] || undefined;
+        } catch {
+          return undefined;
+        }
+      })()
     };
   }
 

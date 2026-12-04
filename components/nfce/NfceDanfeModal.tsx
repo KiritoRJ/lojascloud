@@ -479,6 +479,16 @@ export const NfceDanfeModal: React.FC<Props> = ({
             )}
           </div>
 
+          {/* ANOTAÇÕES / OBSERVAÇÕES DA NOTA */}
+          {item.notes && item.notes.trim() && (
+            <div className="pt-2 border-t border-dashed border-slate-300 space-y-1 text-[10px]">
+              <p className="font-bold uppercase text-slate-700">Observações / Anotações:</p>
+              <p className="text-slate-800 whitespace-pre-wrap break-words leading-relaxed">
+                {item.notes}
+              </p>
+            </div>
+          )}
+
           {/* NÚMERO, SÉRIE, PROTOCOLO E CHAVE DE ACESSO */}
           <div className="pt-2 border-t border-dashed border-slate-300 text-center space-y-1 text-[10px] text-slate-600">
             <p className="font-black text-slate-800">

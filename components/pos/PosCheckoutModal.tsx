@@ -35,6 +35,8 @@ interface PosCheckoutModalProps {
   setCustomerFiscalCpf: (val: string) => void;
   customerFiscalPhone: string;
   setCustomerFiscalPhone: (val: string) => void;
+  receiptNotes: string;
+  setReceiptNotes: (val: string) => void;
   isSubmittingSale: boolean;
   onFinalizeSale: () => void;
   onClose: () => void;
@@ -67,6 +69,8 @@ export const PosCheckoutModal: React.FC<PosCheckoutModalProps> = ({
   setCustomerFiscalCpf,
   customerFiscalPhone,
   setCustomerFiscalPhone,
+  receiptNotes,
+  setReceiptNotes,
   isSubmittingSale,
   onFinalizeSale,
   onClose
@@ -80,6 +84,7 @@ export const PosCheckoutModal: React.FC<PosCheckoutModalProps> = ({
   const amountInputRef = useRef<HTMLInputElement | null>(null);
   const discountInputRef = useRef<HTMLInputElement | null>(null);
   const surchargeInputRef = useRef<HTMLInputElement | null>(null);
+  const notesInputRef = useRef<HTMLTextAreaElement | null>(null);
 
   const formatEditableAmount = (val: number) => {
     if (!val || val <= 0) return '';
@@ -159,6 +164,11 @@ export const PosCheckoutModal: React.FC<PosCheckoutModalProps> = ({
         e.stopPropagation();
         surchargeInputRef.current?.focus();
         surchargeInputRef.current?.select();
+      } else if (e.key === 'F7') {
+        e.preventDefault();
+        e.stopPropagation();
+        notesInputRef.current?.focus();
+        notesInputRef.current?.select();
       } else if (e.key === 'F8') {
         e.preventDefault();
         e.stopPropagation();
@@ -168,12 +178,14 @@ export const PosCheckoutModal: React.FC<PosCheckoutModalProps> = ({
         e.stopPropagation();
         if (isPaidInFull && !isSubmittingSale) onFinalizeSale();
       } else if (e.key === 'Enter') {
-        if (e.ctrlKey || e.metaKey || activeTag !== 'SELECT') {
+        if (e.ctrlKey || e.metaKey || (activeTag !== 'SELECT' && activeTag !== 'TEXTAREA')) {
           if (isPaidInFull && !isSubmittingSale) {
             e.preventDefault();
             e.stopPropagation();
             onFinalizeSale();
           }
+        } else if (activeTag === 'TEXTAREA') {
+          e.stopPropagation();
         }
       } else if (e.key === 'Escape') {
         e.preventDefault();
@@ -542,6 +554,24 @@ export const PosCheckoutModal: React.FC<PosCheckoutModalProps> = ({
           </div>
         )}
 
+        {/* Anotações / Observações na Nota Impressa */}
+        <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200 space-y-1.5">
+          <label className="text-[8px] font-bold text-slate-500 uppercase tracking-wider flex items-center justify-between">
+            <span className="flex items-center gap-1">
+              <FileText size={11} className="text-indigo-500" /> Anotações na Nota Impressa (opcional)
+            </span>
+            <kbd className="font-mono text-[8px] bg-white text-slate-500 px-1 py-0.2 rounded border border-slate-200">F7</kbd>
+          </label>
+          <textarea
+            ref={notesInputRef}
+            rows={2}
+            value={receiptNotes}
+            onChange={(e) => setReceiptNotes(e.target.value)}
+            placeholder="Ex: Garantia de 90 dias, nome do cliente, observações de entrega..."
+            className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-800 outline-none focus:border-indigo-500 resize-none leading-snug"
+          />
+        </div>
+
         {/* Botão Finalizar Venda */}
         <div className="space-y-2 pt-1">
           <button
@@ -580,6 +610,7 @@ export const PosCheckoutModal: React.FC<PosCheckoutModalProps> = ({
             <span><strong>F4</strong> Valor</span>
             <span><strong>F5</strong> Desc.</span>
             <span><strong>F6</strong> Acrésc.</span>
+            <span><strong>F7</strong> Obs.</span>
             <span><strong>F8</strong> Dividir</span>
             <span><strong>Tab</strong> Campos</span>
           </div>

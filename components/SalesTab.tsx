@@ -72,6 +72,7 @@ const SalesTab: React.FC<Props> = ({
   const [lastDiscount, setLastDiscount] = useState(0);
   const [lastChange, setLastChange] = useState(0);
   const [lastPaymentEntries, setLastPaymentEntries] = useState<PaymentEntry[]>([]);
+  const [lastReceiptNotes, setLastReceiptNotes] = useState('');
   const [lastAddedProduct, setLastAddedProduct] = useState<Product | null>(null);
   const [layoutMode, setLayoutMode] = useState<'small' | 'medium' | 'list'>(settings.salesLayout || 'small');
 
@@ -105,6 +106,7 @@ const SalesTab: React.FC<Props> = ({
   const [customerFiscalCpf, setCustomerFiscalCpf] = useState('');
   const [customerFiscalName, setCustomerFiscalName] = useState('');
   const [customerFiscalPhone, setCustomerFiscalPhone] = useState('');
+  const [receiptNotes, setReceiptNotes] = useState('');
   const [isAutoEmitFiscalEnabled, setIsAutoEmitFiscalEnabled] = useState(true);
   const [totalDiscount, setTotalDiscount] = useState(0);
   const [totalSurcharge, setTotalSurcharge] = useState(0); // Acréscimo em %
@@ -647,6 +649,30 @@ const SalesTab: React.FC<Props> = ({
     }));
   };
 
+  const getStoredSaleNote = (tId?: string, txId?: string): string => {
+    if (!txId) return '';
+    try {
+      const map = JSON.parse(localStorage.getItem(`sale_receipt_notes_${tId || 'global'}`) || '{}');
+      return map[txId] || '';
+    } catch {
+      return '';
+    }
+  };
+
+  const saveStoredSaleNote = (tId: string | undefined, txId: string, note: string) => {
+    if (!txId) return;
+    try {
+      const key = `sale_receipt_notes_${tId || 'global'}`;
+      const map = JSON.parse(localStorage.getItem(key) || '{}');
+      if (note.trim()) {
+        map[txId] = note.trim();
+      } else {
+        delete map[txId];
+      }
+      localStorage.setItem(key, JSON.stringify(map));
+    } catch {}
+  };
+
   const handleFinalizeSale = async () => {
     // Prevenção imediata de cliques rápidos duplicados (Debounce / Concurrency Lock)
     if (isSubmittingSaleRef.current || isSubmittingSale) return;
@@ -684,6 +710,7 @@ const SalesTab: React.FC<Props> = ({
       const resolvedSellerName = chosenEmp?.name || currentUser?.name || 'Sistema';
       const resolvedSellerId = chosenEmp?.id || (chosenEmp as any)?.userId || currentUser?.id || 'admin';
 
+      const trimmedNotes = receiptNotes.trim();
       const newSales: Sale[] = cart.map((item, index) => {
         const effectiveUnit = getProductEffectivePrice(item.product);
         const itemTotal = effectiveUnit * item.quantity;
@@ -714,7 +741,8 @@ const SalesTab: React.FC<Props> = ({
           sellerId: resolvedSellerId,
           transactionId,
           terminalNumber,
-          terminalName
+          terminalName,
+          notes: trimmedNotes || undefined
         };
 
         // Calcula comissão em background
@@ -724,6 +752,10 @@ const SalesTab: React.FC<Props> = ({
 
         return newSale;
       });
+
+      if (trimmedNotes) {
+        saveStoredSaleNote(tenantId, transactionId, trimmedNotes);
+      }
 
       const updatedProducts = products.map(p => {
         const cartItem = cart.find(item => item.product.id === p.id);
@@ -737,6 +769,7 @@ const SalesTab: React.FC<Props> = ({
       setLastDiscount(totalDiscount);
       setLastChange(change);
       setLastPaymentEntries([...paymentEntries]);
+      setLastReceiptNotes(trimmedNotes);
       setLastTransactionItems([...cart]);
       setLastPaymentMethod(paymentEntries.map(p => p.method === 'Cartão' && p.installments && p.installments > 1 ? `${p.method} (${p.installments}x)` : p.method).join(', '));
       setLastTransactionId(transactionId);
@@ -797,7 +830,8 @@ const SalesTab: React.FC<Props> = ({
             autoNote = {
               ...result.noteItem,
               terminalNumber,
-              terminalName
+              terminalName,
+              notes: trimmedNotes || undefined
             };
             if (settings.nfceNfeConfig) {
               onUpdateSettings({
@@ -823,6 +857,7 @@ const SalesTab: React.FC<Props> = ({
       setCustomerFiscalCpf('');
       setCustomerFiscalName('');
       setCustomerFiscalPhone('');
+      setReceiptNotes('');
       setShowCheckoutModal(false);
       setShowCartDrawer(false);
       
@@ -907,6 +942,8 @@ const SalesTab: React.FC<Props> = ({
     }
     
     setLastChange(sale.change || 0);
+    const existingNote = sale.notes || relatedSales.find(s => s.notes)?.notes || getStoredSaleNote(tenantId, sale.transactionId) || '';
+    setLastReceiptNotes(existingNote);
     
     setTimeout(() => {
       window.print();
@@ -1082,7 +1119,8 @@ const SalesTab: React.FC<Props> = ({
       if (isAuthModalOpen || showCheckoutModal || isTerminalsModalOpen || showFiscalDanfeModal) return;
 
       if (showPrintConfirmModal) {
-        if (e.key === 'Enter') {
+        const modalActiveTag = (document.activeElement?.tagName || '').toUpperCase();
+        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey || modalActiveTag !== 'TEXTAREA')) {
           e.preventDefault();
           handleConfirmPrint();
         } else if (e.key === 'Escape') {
@@ -1866,6 +1904,8 @@ const SalesTab: React.FC<Props> = ({
           setCustomerFiscalCpf={setCustomerFiscalCpf}
           customerFiscalPhone={customerFiscalPhone}
           setCustomerFiscalPhone={setCustomerFiscalPhone}
+          receiptNotes={receiptNotes}
+          setReceiptNotes={setReceiptNotes}
           isSubmittingSale={isSubmittingSale}
           onFinalizeSale={handleFinalizeSale}
           onClose={() => setShowCheckoutModal(false)}
@@ -1990,6 +2030,13 @@ const SalesTab: React.FC<Props> = ({
               )}
             </div>
 
+            {lastReceiptNotes.trim() && (
+              <div style={{ borderTop: '1px dashed black', paddingTop: '3mm', marginBottom: '4mm', fontSize: '10px' }}>
+                <p style={{ fontWeight: 'bold', margin: '0 0 1mm 0', fontSize: '10px' }}>OBSERVAÇÕES / ANOTAÇÕES:</p>
+                <p style={{ margin: '0', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{lastReceiptNotes.trim()}</p>
+              </div>
+            )}
+
             <div style={{ textAlign: 'center', fontSize: '10px', marginTop: '4mm' }}>
               <p style={{ margin: '0', fontWeight: 'bold' }}>OBRIGADO PELA PREFERÊNCIA!</p>
               <p style={{ margin: '2px 0' }}>VOLTE SEMPRE!</p>
@@ -2095,6 +2142,13 @@ const SalesTab: React.FC<Props> = ({
               </div>
             )}
           </div>
+
+          {lastReceiptNotes.trim() && (
+            <div style={{ borderTop: '1px dashed black', paddingTop: '2mm', marginBottom: '3mm', fontSize: '9px' }}>
+              <p style={{ fontWeight: 'bold', margin: '0 0 1mm 0' }}>OBSERVAÇÕES:</p>
+              <p style={{ margin: '0', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{lastReceiptNotes.trim()}</p>
+            </div>
+          )}
 
           <div style={{ textAlign: 'center', fontSize: '9px' }}>
             <p>OBRIGADO PELA PREFERÊNCIA!</p>
@@ -2242,6 +2296,29 @@ const SalesTab: React.FC<Props> = ({
                     <span className="font-mono text-[8px] text-slate-600 break-all select-all font-semibold">{emittedFiscalNote.accessKey}</span>
                   </div>
                 )}
+                <div className="pt-2 border-t border-slate-200 space-y-1">
+                  <label className="text-[8px] font-bold text-slate-500 uppercase flex items-center gap-1">
+                    <FileText size={10} className="text-indigo-500" />
+                    Anotações na Nota Impressa (opcional)
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={lastReceiptNotes}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setLastReceiptNotes(val);
+                      if (lastTransactionId) {
+                        saveStoredSaleNote(tenantId, lastTransactionId, val);
+                        setSales(sales.map(s => s.transactionId === lastTransactionId ? { ...s, notes: val.trim() || undefined } : s));
+                      }
+                      if (emittedFiscalNote) {
+                        setEmittedFiscalNote({ ...emittedFiscalNote, notes: val.trim() || undefined });
+                      }
+                    }}
+                    placeholder="Adicionar ou editar observação que sairá impressa no comprovante..."
+                    className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-[11px] font-medium text-slate-700 outline-none focus:border-indigo-500 resize-none"
+                  />
+                </div>
               </div>
             )}
 
@@ -2413,6 +2490,7 @@ const SalesTab: React.FC<Props> = ({
                 <span><strong>F4</strong> Valor</span>
                 <span><strong>F5</strong> Desconto</span>
                 <span><strong>F6</strong> Acréscimo</span>
+                <span><strong>F7</strong> Anotações</span>
                 <span><strong>F8</strong> Dividir</span>
                 <span><strong>Enter / F10</strong> Confirmar Venda</span>
               </div>

@@ -389,6 +389,7 @@ export interface Sale {
   fiscalIssuedAt?: string;
   terminalNumber?: number;
   terminalName?: string;
+  notes?: string;
 }
 
 export interface PosTerminalInfo {
@@ -822,6 +823,7 @@ export interface NfceNfeItem {
   }>;
   terminalNumber?: number;
   terminalName?: string;
+  notes?: string;
 }
 
 export interface NfceNfeConfig {

@@ -1,4 +1,11 @@
-import { lcCors } from '../lib/cors';
+function lcCors(req: any, res: any): boolean {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, Accept');
+  res.setHeader('Access-Control-Max-Age', '86400');
+  if (req.method === 'OPTIONS') { res.statusCode = 204; res.end(); return true; }
+  return false;
+}
 export default async function handler(req: any, res: any) {
   if (lcCors(req, res)) return;
   const { url } = req.query;

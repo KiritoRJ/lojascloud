@@ -1,3 +1,4 @@
+import { lcCors } from '../lib/cors';
 import { createClient } from '@supabase/supabase-js';
 import bcrypt from 'bcryptjs';
 
@@ -20,6 +21,7 @@ const comparePassword = async (password: string, hash: string) => {
 };
 
 export default async function handler(req: any, res: any) {
+  if (lcCors(req, res)) return;
   // CORS headers
   res.setHeader('Access-Control-Allow-Credentials', 'true');
   res.setHeader('Access-Control-Allow-Origin', '*');

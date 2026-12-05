@@ -1,3 +1,4 @@
+import { lcCors } from '../lib/cors';
 import { MercadoPagoConfig, Payment } from 'mercadopago';
 import { createClient } from '@supabase/supabase-js';
 
@@ -35,6 +36,7 @@ const getAccessToken = async (): Promise<string | null> => {
 };
 
 export default async function handler(req: any, res: any) {
+  if (lcCors(req, res)) return;
   if (req.method !== 'POST') {
     return res.status(405).send('Method not allowed');
   }

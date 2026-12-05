@@ -1,3 +1,4 @@
+import { lcCors } from '../lib/cors';
 import { GoogleGenAI } from '@google/genai';
 import { createClient } from '@supabase/supabase-js';
 
@@ -96,6 +97,7 @@ async function getSystemAISettings() {
 }
 
 export default async function handler(req: any, res: any) {
+  if (lcCors(req, res)) return;
   setCors(res);
 
   if (req.method === 'OPTIONS') {

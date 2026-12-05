@@ -1,4 +1,6 @@
+import { lcCors } from '../lib/cors';
 export default async function handler(req: any, res: any) {
+  if (lcCors(req, res)) return;
   const { url } = req.query;
   if (!url || typeof url !== 'string') {
     return res.status(400).json({ error: 'URL is required' });

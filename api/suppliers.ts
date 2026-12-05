@@ -1,3 +1,4 @@
+import { lcCors } from '../lib/cors';
 import { createClient } from '@supabase/supabase-js';
 
 const SUPABASE_URL = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || 'https://lawcmqsjhwuhogsukhbf.supabase.co';
@@ -6,6 +7,7 @@ const SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.VITE_S
 const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
 
 export default async function handler(req: any, res: any) {
+  if (lcCors(req, res)) return;
   if (req.method === 'GET') {
     const tenantId = req.query.tenantId;
     if (!tenantId) {

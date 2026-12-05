@@ -1619,7 +1619,10 @@ app.post('/api/create-preference', async (req, res) => {
     const host = req.get('host');
     const protocol = host?.includes('localhost') ? 'http' : 'https';
     const fallbackUrl = `${protocol}://${host}`;
-    const baseUrl = origin || fallbackUrl;
+    // No .exe o endereço local (127.0.0.1) é recusado pelo Mercado Pago como retorno automático.
+    // Por isso usa o endereço público do sistema (Vercel) quando estiver embutido.
+    const publicBase = process.env.LC_PUBLIC_URL || (process.env.LC_EMBEDDED ? (process.env.LC_UPDATE_URL || 'https://lojascloud-1d7d.vercel.app') : '');
+    const baseUrl = publicBase ? publicBase.replace(/\/+$/, '') : (origin || fallbackUrl);
 
     const preference = {
       items: [

@@ -2214,7 +2214,7 @@ const SettingsTab: React.FC<Props> = ({
             <div className="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
               <CreditCard size={16} />
             </div>
-            <span className="text-[9px] font-black text-slate-700 uppercase leading-tight">Cartão & Pix</span>
+            <span className="text-[9px] font-black text-slate-700 uppercase leading-tight">Cartão de Visita</span>
           </button>
 
           {enabledFeatures?.profiles !== false && (
@@ -2483,7 +2483,7 @@ const SettingsTab: React.FC<Props> = ({
         <div className="py-2.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <Layout size={14} className="text-slate-400 shrink-0" />
-            <span className="text-[10px] font-black text-slate-700 uppercase tracking-wider">ItensSS / página</span>
+            <span className="text-[10px] font-black text-slate-700 uppercase tracking-wider">Itens / página</span>
           </div>
           <div className="flex items-center gap-1">
             {[8, 16, 32, 64].map(num => (

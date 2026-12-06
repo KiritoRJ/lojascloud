@@ -331,6 +331,7 @@ function createWindow(url) {
     height: 820,
     minWidth: 1024,
     minHeight: 640,
+    fullscreen: true,
     show: false,
     title: 'Lojas Cloud',
     icon: path.join(__dirname, '..', 'build', 'icon.ico'),
@@ -344,7 +345,10 @@ function createWindow(url) {
     },
   });
   Menu.setApplicationMenu(null); // sem barra de menu (F12 abre DevTools só em desenvolvimento)
-  mainWindow.once('ready-to-show', () => { mainWindow.maximize(); mainWindow.show(); });
+  mainWindow.once('ready-to-show', () => {
+    mainWindow.setFullScreen(true);
+    mainWindow.show();
+  });
   mainWindow.loadURL(url);
 
   // links externos (WhatsApp, Mercado Pago, Cartão/Placa de Balcão etc.) abrem no navegador padrão do Windows
@@ -360,8 +364,11 @@ function createWindow(url) {
   mainWindow.webContents.on('will-navigate', (e, u) => {
     if (shouldOpenExternally(u)) { e.preventDefault(); shell.openExternal(u); }
   });
-  if (isDev) mainWindow.webContents.on('before-input-event', (_e, i) => {
-    if (i.key === 'F12' && i.type === 'keyDown') mainWindow.webContents.toggleDevTools();
+  mainWindow.webContents.on('before-input-event', (_e, i) => {
+    if (i.type === 'keyDown' && i.key === 'F11') {
+      mainWindow.setFullScreen(!mainWindow.isFullScreen());
+    }
+    if (isDev && i.key === 'F12' && i.type === 'keyDown') mainWindow.webContents.toggleDevTools();
   });
   mainWindow.on('closed', () => { mainWindow = null; });
 }

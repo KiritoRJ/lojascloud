@@ -406,25 +406,30 @@ const App: React.FC = () => {
     catalogTenantId = safeDecodeParam(pathname.split('/loja/')[1]?.split('/')[0]?.split('?')[0]?.split('#')[0] || null);
   }
 
-  // 4. Cartão de Visita Digital da Loja (acesso externo cliente)
-  let businessCardTenantId: string | null = safeDecodeParam(searchParams.get('cartao') || searchParams.get('card') || searchParams.get('bio') || null);
+  // 4. Cartão de Visita Digital da Loja e Placa de Balcão (acesso externo)
+  let businessCardTenantId: string | null = safeDecodeParam(searchParams.get('cartao') || searchParams.get('card') || searchParams.get('bio') || searchParams.get('placa_loja') || null);
   if (pathname.startsWith('/cartao/')) {
     businessCardTenantId = safeDecodeParam(pathname.split('/cartao/')[1]?.split('/')[0]?.split('?')[0]?.split('#')[0] || null);
+  } else if (pathname.startsWith('/placa/')) {
+    businessCardTenantId = safeDecodeParam(pathname.split('/placa/')[1]?.split('/')[0]?.split('?')[0]?.split('#')[0] || null);
   } else if (pathname.startsWith('/card/')) {
     businessCardTenantId = safeDecodeParam(pathname.split('/card/')[1]?.split('/')[0]?.split('?')[0]?.split('#')[0] || null);
   } else if (pathname.startsWith('/bio/')) {
     businessCardTenantId = safeDecodeParam(pathname.split('/bio/')[1]?.split('/')[0]?.split('?')[0]?.split('#')[0] || null);
-  } else if (pathname === '/cartao' || pathname === '/card' || pathname === '/bio') {
+  } else if (pathname === '/cartao' || pathname === '/placa' || pathname === '/card' || pathname === '/bio') {
     businessCardTenantId = safeDecodeParam(searchParams.get('loja') || searchParams.get('id') || searchParams.get('tenant') || null);
   }
   if (!businessCardTenantId && hash) {
     const cleanHash = hash.replace(/^#\/?/, '');
     if (cleanHash.startsWith('cartao/')) {
       businessCardTenantId = safeDecodeParam(cleanHash.split('cartao/')[1]?.split('/')[0]?.split('?')[0] || null);
+    } else if (cleanHash.startsWith('placa/')) {
+      businessCardTenantId = safeDecodeParam(cleanHash.split('placa/')[1]?.split('/')[0]?.split('?')[0] || null);
     } else if (cleanHash.startsWith('card/')) {
       businessCardTenantId = safeDecodeParam(cleanHash.split('card/')[1]?.split('/')[0]?.split('?')[0] || null);
     }
   }
+  const isCounterCardPage = pathname.startsWith('/placa') || searchParams.get('placa') === '1' || hash.includes('placa');
 
   useEffect(() => {
     let deviceId = localStorage.getItem('device_id');
@@ -1545,7 +1550,7 @@ const App: React.FC = () => {
 
   // Cartão de Visita Digital da Loja (acesso externo cliente com Google Maps, Instagram, Pix, etc.)
   if (businessCardTenantId) {
-    return <StoreBusinessCardPage tenantIdOrSlug={businessCardTenantId} />;
+    return <StoreBusinessCardPage tenantIdOrSlug={businessCardTenantId} initialCounterCardMode={isCounterCardPage} />;
   }
 
   if (catalogTenantId || catalogSlug) {

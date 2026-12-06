@@ -23,7 +23,8 @@ import {
   ArrowRight,
   Store,
   Compass,
-  Zap
+  Zap,
+  Printer
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { AppSettings, BusinessCardSettings } from '../../types';
@@ -38,13 +39,15 @@ import {
 
 interface StoreBusinessCardPageProps {
   tenantIdOrSlug: string;
+  initialCounterCardMode?: boolean;
 }
 
-export const StoreBusinessCardPage: React.FC<StoreBusinessCardPageProps> = ({ tenantIdOrSlug }) => {
+export const StoreBusinessCardPage: React.FC<StoreBusinessCardPageProps> = ({ tenantIdOrSlug, initialCounterCardMode = false }) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [tenantId, setTenantId] = useState<string>(tenantIdOrSlug);
+  const [isCounterCardMode, setIsCounterCardMode] = useState<boolean>(initialCounterCardMode);
   
   // Estados interativos
   const [pixCopied, setPixCopied] = useState(false);
@@ -158,15 +161,16 @@ export const StoreBusinessCardPage: React.FC<StoreBusinessCardPageProps> = ({ te
       }
     }
 
-    // QR Code da URL do próprio Cartão
+    // QR Code da URL do próprio Cartão (sem ?placa=1 para o cliente abrir o cartão digital)
     if (typeof window !== 'undefined') {
-      QRCode.toDataURL(window.location.href, {
-        width: 280,
+      const cleanCardUrl = `${window.location.origin}/cartao/${encodeURIComponent(settings?.catalogSlug || tenantId || tenantIdOrSlug)}`;
+      QRCode.toDataURL(cleanCardUrl, {
+        width: 360,
         margin: 2,
         color: { dark: '#090d16', light: '#ffffff' }
       }).then(url => setStoreQrDataUrl(url)).catch(() => {});
     }
-  }, [pixKey, pixReceiverName, pixCity, storeName]);
+  }, [pixKey, pixReceiverName, pixCity, storeName, settings?.catalogSlug, tenantId, tenantIdOrSlug]);
 
   // Gera QR Code Universal de Wi-Fi (compatível com Android e iPhone nativos)
   useEffect(() => {
@@ -375,6 +379,75 @@ export const StoreBusinessCardPage: React.FC<StoreBusinessCardPageProps> = ({ te
         >
           Tentar Novamente
         </button>
+      </div>
+    );
+  }
+
+  if (isCounterCardMode) {
+    const cleanCardUrl = typeof window !== 'undefined'
+      ? `${window.location.origin}/cartao/${encodeURIComponent(settings?.catalogSlug || tenantId || tenantIdOrSlug)}`
+      : '';
+
+    return (
+      <div className="min-h-screen bg-slate-100 text-slate-900 flex flex-col items-center justify-center p-4 sm:p-6 print:bg-white print:p-0">
+        <div className="w-full max-w-md mb-4 flex items-center justify-between gap-2 print:hidden">
+          <button
+            type="button"
+            onClick={() => setIsCounterCardMode(false)}
+            className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-black uppercase tracking-wider hover:bg-slate-50 active:scale-95 transition-all cursor-pointer"
+          >
+            Ver Cartão Digital
+          </button>
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-black uppercase tracking-wider shadow-md flex items-center gap-1.5 active:scale-95 transition-all cursor-pointer"
+          >
+            <Printer size={14} />
+            <span>Imprimir / PDF</span>
+          </button>
+        </div>
+
+        <div className="bg-white border-[3px] border-slate-900 rounded-[28px] p-7 sm:p-10 text-center max-w-[440px] w-full shadow-xl print:shadow-none">
+          {logoUrl && (
+            <img src={logoUrl} alt={storeName} className="max-h-20 max-w-[180px] object-contain mx-auto mb-3.5 rounded-xl" />
+          )}
+          <h1 className="text-2xl font-black uppercase tracking-tight text-slate-950 leading-tight">
+            {storeName}
+          </h1>
+          <p className="text-xs font-bold text-blue-600 uppercase tracking-widest mt-1 mb-5">
+            {subtitle || 'Canais Oficiais'}
+          </p>
+
+          <div className="bg-white p-3.5 rounded-2xl inline-block border-2 border-dashed border-slate-400 my-2">
+            {storeQrDataUrl ? (
+              <img src={storeQrDataUrl} alt="QR Code Placa de Balcão" className="w-52 h-52 sm:w-56 sm:h-56 block" />
+            ) : (
+              <div className="w-52 h-52 flex items-center justify-center text-slate-400">
+                <Loader2 className="animate-spin" size={28} />
+              </div>
+            )}
+          </div>
+
+          <p className="text-base font-black uppercase text-slate-900 mt-4 mb-1">
+            Aproxime a Câmera do Celular
+          </p>
+          <p className="text-xs text-slate-500 leading-relaxed mb-5">
+            Avalie nosso atendimento no <strong>Google</strong> com 5 estrelas, acesse nosso <strong>Instagram</strong> e faça pagamentos via <strong>Pix</strong>.
+          </p>
+
+          <div className="flex flex-wrap justify-center gap-2 text-[11px] font-extrabold uppercase text-slate-700">
+            <span className="bg-slate-100 px-3 py-1.5 rounded-xl border border-slate-200">⭐ Google 5★</span>
+            <span className="bg-slate-100 px-3 py-1.5 rounded-xl border border-slate-200">⚡ Pix</span>
+            <span className="bg-slate-100 px-3 py-1.5 rounded-xl border border-slate-200">📸 Instagram</span>
+          </div>
+
+          {cleanCardUrl && (
+            <p className="font-mono text-[10px] text-slate-400 mt-5 break-all">
+              {cleanCardUrl}
+            </p>
+          )}
+        </div>
       </div>
     );
   }

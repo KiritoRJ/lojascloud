@@ -347,13 +347,18 @@ function createWindow(url) {
   mainWindow.once('ready-to-show', () => { mainWindow.maximize(); mainWindow.show(); });
   mainWindow.loadURL(url);
 
-  // links externos (WhatsApp, Mercado Pago etc.) abrem no navegador padrão do Windows
+  // links externos (WhatsApp, Mercado Pago, Cartão/Placa de Balcão etc.) abrem no navegador padrão do Windows
+  const shouldOpenExternally = (u) =>
+    !u.startsWith(`http://127.0.0.1:${serverPort}`) ||
+    u.includes('placa=1') ||
+    u.includes('/placa/') ||
+    u.includes('/cartao/');
   mainWindow.webContents.setWindowOpenHandler(({ url: u }) => {
-    if (!u.startsWith(`http://127.0.0.1:${serverPort}`)) { shell.openExternal(u); return { action: 'deny' }; }
+    if (shouldOpenExternally(u)) { shell.openExternal(u); return { action: 'deny' }; }
     return { action: 'allow' };
   });
   mainWindow.webContents.on('will-navigate', (e, u) => {
-    if (!u.startsWith(`http://127.0.0.1:${serverPort}`)) { e.preventDefault(); shell.openExternal(u); }
+    if (shouldOpenExternally(u)) { e.preventDefault(); shell.openExternal(u); }
   });
   if (isDev) mainWindow.webContents.on('before-input-event', (_e, i) => {
     if (i.key === 'F12' && i.type === 'keyDown') mainWindow.webContents.toggleDevTools();

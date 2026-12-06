@@ -11,6 +11,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.Message;
 import android.provider.MediaStore;
 import android.util.Base64;
 import android.util.Log;
@@ -125,6 +126,7 @@ public class MainActivity extends AppCompatActivity {
         settings.setAllowContentAccess(true);
         settings.setDatabaseEnabled(true);
         settings.setJavaScriptCanOpenWindowsAutomatically(true);
+        settings.setSupportMultipleWindows(true);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
 
         long apkInstallTime = getCurrentApkInstallTime();
@@ -177,16 +179,19 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
+                String urlStr = uri.toString();
+                if (urlStr.contains("placa=1") || urlStr.contains("/placa/") || urlStr.contains("/cartao/")) {
+                    openUrlInExternalBrowser(uri);
+                    return true;
+                }
                 String host = uri.getHost();
                 String baseHost = getEffectiveBaseUri().getHost();
                 if (host != null && baseHost != null && !host.equalsIgnoreCase(baseHost)) {
                     // Links externos (WhatsApp, Mercado Pago, etc.) abrem fora se forem esquemas externos
                     String scheme = uri.getScheme();
                     if (scheme != null && !scheme.equals("http") && !scheme.equals("https")) {
-                        try {
-                            startActivity(new Intent(Intent.ACTION_VIEW, uri));
-                            return true;
-                        } catch (Exception ignored) {}
+                        openUrlInExternalBrowser(uri);
+                        return true;
                     }
                 }
                 return false;
@@ -204,6 +209,33 @@ public class MainActivity extends AppCompatActivity {
         });
 
         webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, Message resultMsg) {
+                WebView.HitTestResult hit = view.getHitTestResult();
+                String hitUrl = hit != null ? hit.getExtra() : null;
+                if (hitUrl != null && !hitUrl.trim().isEmpty()) {
+                    openUrlInExternalBrowser(Uri.parse(hitUrl.trim()));
+                    return false;
+                }
+                WebView tempWebView = new WebView(view.getContext());
+                tempWebView.setWebViewClient(new WebViewClient() {
+                    @Override
+                    public boolean shouldOverrideUrlLoading(WebView wv, WebResourceRequest req) {
+                        Uri targetUri = req.getUrl();
+                        String scheme = targetUri.getScheme();
+                        if (scheme != null && (scheme.equals("http") || scheme.equals("https") || scheme.equals("whatsapp") || scheme.equals("tel") || scheme.equals("mailto"))) {
+                            openUrlInExternalBrowser(targetUri);
+                        }
+                        wv.destroy();
+                        return true;
+                    }
+                });
+                WebView.WebViewTransport transport = (WebView.WebViewTransport) resultMsg.obj;
+                transport.setWebView(tempWebView);
+                resultMsg.sendToTarget();
+                return true;
+            }
+
             @Override
             public boolean onShowFileChooser(WebView webView, ValueCallback<Uri[]> filePathCallback, FileChooserParams fileChooserParams) {
                 if (mUploadMessage != null) mUploadMessage.onReceiveValue(null);
@@ -562,7 +594,26 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    private void openUrlInExternalBrowser(Uri uri) {
+        if (uri == null) return;
+        try {
+            Intent browserIntent = new Intent(Intent.ACTION_VIEW, uri);
+            browserIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(browserIntent);
+        } catch (Exception e) {
+            Toast.makeText(MainActivity.this, "Não foi possível abrir o navegador.", Toast.LENGTH_SHORT).show();
+        }
+    }
+
     public class WebAppInterface {
+        @JavascriptInterface
+        public void openExternalBrowser(String url) {
+            runOnUiThread(() -> {
+                if (url == null || url.trim().isEmpty()) return;
+                openUrlInExternalBrowser(Uri.parse(url.trim()));
+            });
+        }
+
         @JavascriptInterface
         public void shareFile(String base64Data, String fileName, String mimeType) {
             runOnUiThread(() -> saveAndShare(base64Data, fileName, mimeType));

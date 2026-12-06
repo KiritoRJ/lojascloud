@@ -147,62 +147,27 @@ export const BusinessCardSettingsView: React.FC<BusinessCardSettingsViewProps> =
     handleChange('googleMapsReviewUrl', url);
   };
 
+  const openInExternalBrowser = (targetUrl: string) => {
+    const bridge = typeof window !== 'undefined' ? (window as any).AndroidBridge : null;
+    if (bridge?.openExternalBrowser) {
+      bridge.openExternalBrowser(targetUrl);
+      return;
+    }
+    const opened = window.open(targetUrl, '_blank', 'noopener,noreferrer');
+    if (!opened) {
+      const a = document.createElement('a');
+      a.href = targetUrl;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    }
+  };
+
   const handlePrintCounterCard = () => {
-    const printWindow = window.open('', '_blank');
-    if (!printWindow) return;
-
-    printWindow.document.write(`
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <title>Placa de Balcão · ${formData.customTitle || settings.storeName}</title>
-        <style>
-          @page { size: A4 portrait; margin: 10mm; }
-          body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background: #fff; color: #0f172a; margin: 0; padding: 20px; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 90vh; }
-          .card { border: 3px solid #0f172a; border-radius: 28px; padding: 40px; text-align: center; max-width: 440px; width: 100%; box-shadow: 0 10px 25px rgba(0,0,0,0.08); }
-          .logo { max-height: 80px; max-width: 180px; object-fit: contain; margin-bottom: 15px; }
-          h1 { font-size: 26px; font-weight: 900; text-transform: uppercase; margin: 0 0 6px 0; letter-spacing: -0.5px; }
-          .subtitle { font-size: 13px; font-weight: 700; color: #2563eb; text-transform: uppercase; margin-bottom: 20px; letter-spacing: 1px; }
-          .qr-box { background: #fff; padding: 15px; border-radius: 20px; display: inline-block; border: 2px dashed #94a3b8; margin: 15px 0; }
-          .qr-box img { width: 220px; height: 220px; display: block; }
-          .cta { font-size: 16px; font-weight: 900; text-transform: uppercase; margin: 15px 0 5px 0; color: #0f172a; }
-          .subcta { font-size: 12px; color: #64748b; margin-bottom: 25px; line-height: 1.4; }
-          .badges { display: flex; justify-content: center; gap: 12px; font-size: 11px; font-weight: 800; text-transform: uppercase; color: #334155; }
-          .badges span { background: #f1f5f9; padding: 6px 12px; border-radius: 12px; border: 1px solid #e2e8f0; }
-          .url { font-family: monospace; font-size: 10px; color: #94a3b8; margin-top: 25px; }
-        </style>
-      </head>
-      <body>
-        <div class="card">
-          ${settings.logoUrl ? `<img src="${settings.logoUrl}" class="logo" />` : ''}
-          <h1>${formData.customTitle || settings.storeName}</h1>
-          <div class="subtitle">${formData.subtitle || 'Canais Oficiais'}</div>
-          
-          <div class="qr-box">
-            <img src="${qrCodeDataUrl}" />
-          </div>
-
-          <div class="cta">Aproxime a Câmera do Celular</div>
-          <div class="subcta">
-            Avalie nosso atendimento no <strong>Google</strong> com 5 estrelas,<br/>
-            conheça nosso <strong>Instagram</strong> e faça pagamentos via <strong>Pix</strong>.
-          </div>
-
-          <div class="badges">
-            <span>⭐ Google 5★</span>
-            <span>⚡ Pix</span>
-            <span>📸 Instagram</span>
-          </div>
-
-          <div class="url">${cardUrl}</div>
-        </div>
-        <script>
-          window.onload = () => { setTimeout(() => { window.print(); }, 400); };
-        </script>
-      </body>
-      </html>
-    `);
-    printWindow.document.close();
+    const placaUrl = `${cardUrl}?placa=1`;
+    openInExternalBrowser(placaUrl);
   };
 
   return (
@@ -303,6 +268,13 @@ export const BusinessCardSettingsView: React.FC<BusinessCardSettingsViewProps> =
             href={cardUrl}
             target="_blank"
             rel="noopener noreferrer"
+            onClick={(e) => {
+              const bridge = (window as any).AndroidBridge;
+              if (bridge?.openExternalBrowser) {
+                e.preventDefault();
+                bridge.openExternalBrowser(cardUrl);
+              }
+            }}
             className="px-3.5 py-2 rounded-xl bg-blue-500 hover:bg-blue-400 text-white text-xs font-black uppercase tracking-wider active:scale-95 transition-all flex items-center gap-1.5 shadow-md shadow-blue-500/30"
           >
             <ExternalLink size={14} />
@@ -847,6 +819,13 @@ export const BusinessCardSettingsView: React.FC<BusinessCardSettingsViewProps> =
                 href={cardUrl}
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={(e) => {
+                  const bridge = (window as any).AndroidBridge;
+                  if (bridge?.openExternalBrowser) {
+                    e.preventDefault();
+                    bridge.openExternalBrowser(cardUrl);
+                  }
+                }}
                 className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-600 hover:underline"
               >
                 <span>Visualizar página inteira em nova aba</span>

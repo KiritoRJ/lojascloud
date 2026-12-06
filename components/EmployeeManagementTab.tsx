@@ -3,10 +3,11 @@ import {
   User, Plus, Edit2, Trash2, DollarSign, TrendingUp, Award, Shield, Save, X, Search, 
   ChevronRight, Briefcase, Percent, BarChart3, PieChart, Settings, Target, Zap, Filter, 
   CheckCircle2, AlertCircle, Users, Menu, FileText, Eye, EyeOff, Copy, Check, Calendar,
-  Clock, HelpCircle, ArrowUpRight, Wrench, Smartphone, Tag, RefreshCw
+  Clock, HelpCircle, ArrowUpRight, Wrench, Smartphone, Tag, RefreshCw, Layout
 } from 'lucide-react';
 import { OnlineDB, supabase } from '../utils/api';
-import { Employee, CommissionRule, CommissionLog, GoalTier, Product, Sale, ServiceOrder, User as UserType } from '../types';
+import { DEFAULT_COLLABORATOR_TABS, getCollaboratorTabOptionsForStore, resolveCollaboratorTabs } from '../utils/collaboratorTabs';
+import { Employee, CommissionRule, CommissionLog, GoalTier, Product, Sale, ServiceOrder, User as UserType, EnabledFeatures, BusinessSegment } from '../types';
 import { formatCurrency, formatDate, formatDateTime } from '../utils';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, ResponsiveContainer, Tooltip as RechartsTooltip, Cell } from 'recharts';
 import jsPDF from 'jspdf';
@@ -23,6 +24,8 @@ interface Props {
   serviceOrders?: ServiceOrder[];
   products?: Product[];
   currentUser?: UserType | null;
+  enabledFeatures?: EnabledFeatures;
+  businessSegment?: BusinessSegment;
 }
 
 interface UnifiedCommissionEntry {
@@ -47,7 +50,9 @@ export const EmployeeManagementTab: React.FC<Props> = ({
   sales = [], 
   serviceOrders = [], 
   products = [], 
-  currentUser 
+  currentUser,
+  enabledFeatures,
+  businessSegment
 }) => {
   const [activeTab, setActiveTab] = useState<'dashboard' | 'employees' | 'commissions' | 'rules'>('dashboard');
   const [employees, setEmployees] = useState<Employee[]>([]);
@@ -95,7 +100,7 @@ export const EmployeeManagementTab: React.FC<Props> = ({
     goalMonthly: 10000,
     pixKey: '',
     pixKeyType: 'cpf',
-    permissions: { open_os: true, sell: true, view_finance: false, edit_price: false, cancel_sale: false }
+    permissions: { open_os: true, sell: true, view_finance: false, edit_price: false, cancel_sale: false, tabs: { ...DEFAULT_COLLABORATOR_TABS } }
   });
 
   // Form State: Regra de Comissão
@@ -491,6 +496,7 @@ export const EmployeeManagementTab: React.FC<Props> = ({
 
     setIsSaving(true);
     try {
+      const resolvedTabs = resolveCollaboratorTabs(employeeFormData.permissions?.tabs);
       const payload: any = {
         ...employeeFormData,
         id: editingEmployee ? editingEmployee.id : `emp_${Date.now()}_${Math.random().toString(36).substr(2, 4)}`,
@@ -499,7 +505,15 @@ export const EmployeeManagementTab: React.FC<Props> = ({
         salaryBase: Number(employeeFormData.salaryBase) || 0,
         defaultCommissionPercent: Number(employeeFormData.defaultCommissionPercent) || 0,
         serviceCommissionPercent: Number(employeeFormData.serviceCommissionPercent) || 0,
-        goalMonthly: Number(employeeFormData.goalMonthly) || 0
+        goalMonthly: Number(employeeFormData.goalMonthly) || 0,
+        permissions: {
+          open_os: employeeFormData.permissions?.open_os ?? true,
+          sell: employeeFormData.permissions?.sell ?? true,
+          view_finance: employeeFormData.permissions?.view_finance ?? false,
+          edit_price: employeeFormData.permissions?.edit_price ?? false,
+          cancel_sale: employeeFormData.permissions?.cancel_sale ?? false,
+          tabs: resolvedTabs
+        }
       };
 
       const res = await OnlineDB.upsertEmployee(tenantId, payload);
@@ -685,7 +699,7 @@ export const EmployeeManagementTab: React.FC<Props> = ({
       goalMonthly: 10000,
       pixKey: '',
       pixKeyType: 'cpf',
-      permissions: { open_os: true, sell: true, view_finance: false, edit_price: false, cancel_sale: false }
+      permissions: { open_os: true, sell: true, view_finance: false, edit_price: false, cancel_sale: false, tabs: { ...DEFAULT_COLLABORATOR_TABS } }
     });
     setIsEmployeeModalOpen(true);
   };
@@ -697,7 +711,15 @@ export const EmployeeManagementTab: React.FC<Props> = ({
       defaultCommissionPercent: emp.defaultCommissionPercent ?? 5,
       serviceCommissionPercent: emp.serviceCommissionPercent ?? 10,
       commissionType: emp.commissionType ?? 'sales_percent',
-      goalMonthly: emp.goalMonthly ?? 10000
+      goalMonthly: emp.goalMonthly ?? 10000,
+      permissions: {
+        open_os: emp.permissions?.open_os ?? true,
+        sell: emp.permissions?.sell ?? true,
+        view_finance: emp.permissions?.view_finance ?? false,
+        edit_price: emp.permissions?.edit_price ?? false,
+        cancel_sale: emp.permissions?.cancel_sale ?? false,
+        tabs: resolveCollaboratorTabs(emp.permissions?.tabs)
+      }
     });
     setIsEmployeeModalOpen(true);
   };
@@ -1753,6 +1775,111 @@ export const EmployeeManagementTab: React.FC<Props> = ({
                   />
                 </div>
               </div>
+
+              {/* Abas Visíveis do Colaborador */}
+              {(() => {
+                const tabOptions = getCollaboratorTabOptionsForStore(enabledFeatures, businessSegment);
+                const currentTabs = resolveCollaboratorTabs(employeeFormData.permissions?.tabs);
+                const activeCount = tabOptions.filter(opt => currentTabs[opt.id]).length;
+
+                return (
+                  <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="text-[10px] font-black uppercase text-slate-700 flex items-center gap-1.5">
+                        <Layout size={13} className="text-blue-600" />
+                        Abas do Colaborador ({activeCount}/{tabOptions.length})
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const allOn: Record<string, boolean> = {};
+                            tabOptions.forEach(o => { allOn[o.id] = true; });
+                            setEmployeeFormData({
+                              ...employeeFormData,
+                              permissions: {
+                                ...(employeeFormData.permissions || { open_os: true, sell: true, view_finance: false, edit_price: false, cancel_sale: false }),
+                                tabs: { ...currentTabs, ...allOn }
+                              }
+                            });
+                          }}
+                          className="px-2 py-1 rounded-lg bg-white border border-slate-200 text-[9px] font-black uppercase text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
+                        >
+                          Ativar Todas
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEmployeeFormData({
+                              ...employeeFormData,
+                              permissions: {
+                                ...(employeeFormData.permissions || { open_os: true, sell: true, view_finance: false, edit_price: false, cancel_sale: false }),
+                                tabs: { ...DEFAULT_COLLABORATOR_TABS }
+                              }
+                            });
+                          }}
+                          className="px-2 py-1 rounded-lg bg-white border border-slate-200 text-[9px] font-black uppercase text-slate-500 hover:bg-slate-100 transition-colors cursor-pointer"
+                        >
+                          Padrão
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {tabOptions.map(tab => {
+                        const isEnabled = !!currentTabs[tab.id];
+                        return (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            onClick={() => setEmployeeFormData({
+                              ...employeeFormData,
+                              permissions: {
+                                ...(employeeFormData.permissions || { open_os: true, sell: true, view_finance: false, edit_price: false, cancel_sale: false }),
+                                tabs: {
+                                  ...currentTabs,
+                                  [tab.id]: !isEnabled
+                                }
+                              }
+                            })}
+                            className={`flex items-center justify-between gap-2.5 p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                              isEnabled
+                                ? 'bg-white border-blue-200 shadow-xs'
+                                : 'bg-slate-100/70 border-slate-200/60 opacity-75'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <span className={`block text-[10px] font-black uppercase tracking-tight truncate ${isEnabled ? 'text-slate-800' : 'text-slate-500'}`}>
+                                {tab.label}
+                              </span>
+                              <span className="block text-[9px] text-slate-400 font-medium truncate">
+                                {tab.description}
+                              </span>
+                            </div>
+                            <span
+                              className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                                isEnabled ? 'bg-blue-600' : 'bg-slate-300'
+                              }`}
+                            >
+                              <span
+                                className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-xs transition-transform ${
+                                  isEnabled ? 'translate-x-4.5' : 'translate-x-1'
+                                }`}
+                              />
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {activeCount === 0 && (
+                      <p className="text-[10px] font-bold text-amber-600 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+                        Atenção: nenhuma aba está ativada para este colaborador. Ative pelo menos uma aba para ele conseguir navegar no sistema.
+                      </p>
+                    )}
+                  </div>
+                );
+              })()}
 
               <div className="flex items-center gap-3 pt-3 border-t border-slate-100">
                 <button

@@ -23,6 +23,7 @@ import { SpotlightTour } from './components/SpotlightTour';
 import { SegmentSelector } from './components/SegmentSelector';
 import { PharmacyWatermarkBackground } from './components/PharmacyWatermarkBackground';
 import { getSegmentConfig } from './utils/storeSegments';
+import { isTabAllowedForUser } from './utils/collaboratorTabs';
 import { usePWAInstall, isAppRunningStandalone } from './utils/usePWAInstall';
 import { OnlineDB, supabase } from './utils/api';
 import { OfflineSync } from './utils/offlineSync';
@@ -232,9 +233,27 @@ const App: React.FC = () => {
       const admin = settings.users.find(u => u.role === 'admin');
       return admin || session?.user || settings.users[0] || null;
     }
+
+    if (session?.user && settings.users.length > 0) {
+      const freshUser = settings.users.find(
+        u => (session.user?.id && u.id === session.user.id) ||
+             (session.user?.username && u.username && u.username.toLowerCase() === session.user.username.toLowerCase())
+      );
+      if (freshUser) {
+        return {
+          ...session.user,
+          ...freshUser,
+          allowedTabs: freshUser.allowedTabs || settings.collaboratorTabs?.[freshUser.id] || session.user.allowedTabs
+        };
+      }
+    }
     
-    return session?.user || settings.users[0] || null;
-  }, [session?.user, session?.type, settings?.users]);
+    const fallbackUser = session?.user || settings.users[0] || null;
+    if (fallbackUser && !fallbackUser.allowedTabs && settings.collaboratorTabs?.[fallbackUser.id]) {
+      return { ...fallbackUser, allowedTabs: settings.collaboratorTabs[fallbackUser.id] };
+    }
+    return fallbackUser;
+  }, [session?.user, session?.type, settings?.users, settings?.collaboratorTabs]);
   useAppNotifications(transactions, products, orders, sales, settings, currentUser);
 
   const currentSegment = ((session?.enabledFeatures as any)?.businessSegment || settings?.businessSegment || 'assistencia_tecnica') as BusinessSegment;
@@ -299,19 +318,20 @@ const App: React.FC = () => {
 
   const userRole = currentUser?.role;
   const featuresJson = JSON.stringify(session?.enabledFeatures || {});
+  const userTabsJson = JSON.stringify(currentUser?.allowedTabs || {});
 
   const visibleNavItems = useMemo(() => {
     if (!userRole) return [];
     const enabledFeatures = session?.enabledFeatures;
     return navItems.filter(item => {
-      const roleAllowed = item.roles.includes(userRole);
+      const roleAllowed = isTabAllowedForUser(item.id as any, userRole, currentUser?.allowedTabs, item.roles);
       const isFiscalEnabled = !!(enabledFeatures?.fiscalMode || (enabledFeatures as any)?.fiscalModeEnabled);
       const featureAllowed = item.id === 'fiscal'
         ? (isFiscalEnabled && (enabledFeatures as any)?.fiscalTab !== false)
         : (!item.feature || (enabledFeatures as any)?.[item.feature] !== false);
       return roleAllowed && featureAllowed;
     });
-  }, [userRole, featuresJson, navItems]);
+  }, [userRole, featuresJson, userTabsJson, navItems]);
 
   const visibleNavIds = useMemo(() => visibleNavItems.map(i => i.id).join(','), [visibleNavItems]);
 
@@ -568,7 +588,10 @@ const App: React.FC = () => {
       const localData = await OfflineSync.getLocalData(tenantId);
       if (localData) {
         const initialSettings = { ...DEFAULT_SETTINGS, ...(localData.settings || {}) };
-        initialSettings.users = localData.users || [];
+        initialSettings.users = (localData.users || []).map((u: User) => ({
+          ...u,
+          allowedTabs: u.allowedTabs || initialSettings.collaboratorTabs?.[u.id]
+        }));
         setSettings(initialSettings);
         setOrders(localData.orders || []);
         setCustomers(localData.customers || []);
@@ -601,7 +624,10 @@ const App: React.FC = () => {
               });
             }
             
-            finalSettings.users = cloudData.users || [];
+            finalSettings.users = (cloudData.users || []).map((u: User) => ({
+              ...u,
+              allowedTabs: u.allowedTabs || finalSettings.collaboratorTabs?.[u.id]
+            }));
             setSettings(finalSettings);
             setOrders(cloudData.orders || []);
             setCustomers(cloudData.customers || []);
@@ -841,6 +867,24 @@ const App: React.FC = () => {
       )
       .on(
         'postgres_changes',
+        { event: '*', schema: 'public', table: 'employees', filter: `tenant_id=eq.${tenantId}` },
+        () => {
+          debounceTableSync('employees_users', async () => {
+            const freshUsers = await OnlineDB.fetchUsers(tenantId);
+            if (Array.isArray(freshUsers) && freshUsers.length > 0) {
+              setSettings(prev => ({
+                ...prev,
+                users: freshUsers.map((u: User) => ({
+                  ...u,
+                  allowedTabs: u.allowedTabs || prev.collaboratorTabs?.[u.id]
+                }))
+              }));
+            }
+          }, 300);
+        }
+      )
+      .on(
+        'postgres_changes',
         { event: '*', schema: 'public', table: 'active_sessions', filter: `tenant_id=eq.${tenantId}` },
         () => {
           // Notifica imediatamente todos os componentes de PDV da alteração de terminais/sessões
@@ -1064,11 +1108,13 @@ const App: React.FC = () => {
             printerSize: result.tenant?.printerSize
           };
 
-          const finalUser = { 
-            id: result.tenant?.id || 'temp', 
+          const finalUser: User = { 
+            id: (result.tenant as any)?.userId || result.tenant?.id || 'temp', 
             name: result.tenant?.name || result.tenant?.username || 'Administrador', 
+            username: loginForm.username.trim().toLowerCase(),
             role: result.type as any, 
-            photo: null 
+            photo: null,
+            allowedTabs: (result.tenant as any)?.allowedTabs
           };
 
           localStorage.setItem('session_pro', JSON.stringify(newSession));
@@ -1527,13 +1573,27 @@ const App: React.FC = () => {
   const handleSwitchProfile = (user: User) => {
     if (session) {
       const newType = user.role;
-      const newSession = { ...session, user, type: newType };
+      const resolvedUser: User = {
+        ...user,
+        allowedTabs: user.allowedTabs || settings?.collaboratorTabs?.[user.id]
+      };
+      const newSession = { ...session, user: resolvedUser, type: newType };
       setSession(newSession);
-      localStorage.setItem('currentUser_pro', JSON.stringify(user));
+      localStorage.setItem('currentUser_pro', JSON.stringify(resolvedUser));
       localStorage.setItem('session_pro', JSON.stringify({ ...newSession, user: undefined })); // Persist session type
-      const allowedTabs = navItems.filter(item => item.roles.includes(newType)).map(i => i.id);
+      const enabledFeatures = session?.enabledFeatures;
+      const isFiscalEnabled = !!(enabledFeatures?.fiscalMode || (enabledFeatures as any)?.fiscalModeEnabled);
+      const allowedTabs = navItems
+        .filter(item => {
+          const roleAllowed = isTabAllowedForUser(item.id as any, newType, resolvedUser.allowedTabs, item.roles);
+          const featureAllowed = item.id === 'fiscal'
+            ? (isFiscalEnabled && (enabledFeatures as any)?.fiscalTab !== false)
+            : (!item.feature || (enabledFeatures as any)?.[item.feature] !== false);
+          return roleAllowed && featureAllowed;
+        })
+        .map(i => i.id);
       if (!allowedTabs.includes(activeTab)) {
-        setActiveTab('vendas');
+        setActiveTab((allowedTabs[0] as Tab) || 'vendas');
       }
     }
   };
@@ -2523,6 +2583,8 @@ const App: React.FC = () => {
               serviceOrders={orders.filter(o => !o.isDeleted)} 
               products={products}
               currentUser={currentUser}
+              enabledFeatures={session.enabledFeatures}
+              businessSegment={currentSegment}
             />
           )}
           {activeTab === 'ferramentas' && <ToolsTab settings={settings} currentUser={currentUser} tenantId={session.tenantId || ''} />}

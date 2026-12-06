@@ -89,14 +89,31 @@ export default async function handler(req: any, res: any) {
       const expiresAt = tenant?.subscription_expires_at;
       const isExpired = expiresAt ? new Date(expiresAt) < new Date() : false;
 
+      let userAllowedTabs: Record<string, boolean> | undefined = undefined;
+      if (data.tenant_id && data.role === 'colaborador') {
+        try {
+          const { data: empRow } = await supabase
+            .from('employees')
+            .select('permissions')
+            .eq('tenant_id', data.tenant_id)
+            .eq('user_id', data.id)
+            .maybeSingle();
+          if (empRow?.permissions?.tabs && typeof empRow.permissions.tabs === 'object') {
+            userAllowedTabs = empRow.permissions.tabs;
+          }
+        } catch (_) {}
+      }
+
       return res.status(200).json({ 
         success: true, 
         type: data.role || 'admin', 
         tenant: data.tenant_id ? { 
           id: data.tenant_id, 
+          userId: data.id,
           username: data.username,
           name: data.name || data.username,
           role: data.role,
+          allowedTabs: userAllowedTabs,
           subscriptionStatus: isExpired ? 'expired' : (tenant?.subscription_status || 'trial'),
           subscriptionExpiresAt: expiresAt,
           customMonthlyPrice: tenant?.custom_monthly_price,

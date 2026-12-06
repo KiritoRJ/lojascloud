@@ -100,6 +100,19 @@ export interface ResellerPayoutRecord {
   notes?: string;
 }
 
+export type CollaboratorTabId =
+  | 'os'
+  | 'clientes'
+  | 'estoque'
+  | 'vendas'
+  | 'fiscal'
+  | 'financeiro'
+  | 'team'
+  | 'ferramentas'
+  | 'config';
+
+export type CollaboratorTabsMap = Partial<Record<CollaboratorTabId, boolean>>;
+
 export interface User {
   id: string;
   name: string;
@@ -109,6 +122,7 @@ export interface User {
   photo: string | null;
   specialty?: 'Vendedor' | 'Técnico' | 'Outros';
   tenantId?: string;
+  allowedTabs?: CollaboratorTabsMap;
 }
 
 export type DeviceHardwareTestType = 
@@ -484,6 +498,7 @@ export interface AppSettings {
   nfseConfig?: NfseConfig;
   businessCard?: BusinessCardSettings;
   businessSegment?: BusinessSegment;
+  collaboratorTabs?: Record<string, CollaboratorTabsMap>;
 }
 
 export type BusinessSegment = 
@@ -580,6 +595,7 @@ export interface Employee {
     view_finance: boolean;
     edit_price: boolean;
     cancel_sale: boolean;
+    tabs?: CollaboratorTabsMap;
   };
 }
 

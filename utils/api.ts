@@ -788,23 +788,38 @@ export class OnlineDB {
   static async fetchUsers(tenantId: string) {
     if (!tenantId) return [];
     try {
-      const { data, error } = await supabase
-        .from('users')
-        .select('*')
-        .eq('tenant_id', tenantId)
-        .neq('role', 'deleted')
-        .order('role', { ascending: true });
+      const [{ data, error }, empResult] = await Promise.all([
+        supabase
+          .from('users')
+          .select('*')
+          .eq('tenant_id', tenantId)
+          .neq('role', 'deleted')
+          .order('role', { ascending: true }),
+        supabase
+          .from('employees')
+          .select('user_id, email, permissions')
+          .eq('tenant_id', tenantId)
+          .neq('status', 'deleted')
+      ]);
       
       if (error) throw error;
-      return (data || []).map(u => ({
-        id: u.id,
-        name: u.name,
-        username: u.username,
-        role: u.role,
-        photo: u.photo,
-        password: u.password,
-        specialty: u.specialty
-      }));
+      const employeesList = (!empResult.error && Array.isArray(empResult.data)) ? empResult.data : [];
+
+      return (data || []).map(u => {
+        const matchedEmp = employeesList.find(
+          (e: any) => e.user_id === u.id || (u.username && e.email === u.username)
+        );
+        return {
+          id: u.id,
+          name: u.name,
+          username: u.username,
+          role: u.role,
+          photo: u.photo,
+          password: u.password,
+          specialty: u.specialty,
+          allowedTabs: matchedEmp?.permissions?.tabs || undefined
+        };
+      });
     } catch (e) {
       return [];
     }

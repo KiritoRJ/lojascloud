@@ -5,6 +5,7 @@ import { AppSettings, User, ServiceOrder, Product, Sale, Transaction, Employee, 
 import { BRAZIL_STATES } from '../utils/taxProfiles';
 import { OnlineDB } from '../utils/api';
 import { OfflineSync } from '../utils/offlineSync';
+import { DEFAULT_COLLABORATOR_TABS, getCollaboratorTabOptionsForStore, resolveCollaboratorTabs } from '../utils/collaboratorTabs';
 import { db } from '../utils/localDb';
 import CatalogManager from './CatalogManager';
 import AdbVirusCleaner from './AdbVirusCleaner';
@@ -281,7 +282,7 @@ const SettingsTab: React.FC<Props> = ({
     role: 'vendedor',
     status: 'active',
     commissionType: 'sales_percent',
-    permissions: { open_os: true, sell: true, view_finance: false, edit_price: false, cancel_sale: false }
+    permissions: { open_os: true, sell: true, view_finance: false, edit_price: false, cancel_sale: false, tabs: { ...DEFAULT_COLLABORATOR_TABS } }
   });
 
   useEffect(() => {
@@ -620,6 +621,15 @@ const SettingsTab: React.FC<Props> = ({
     
     setIsSaving(true);
     const userId = isEditingUser ? editingUserId! : 'USR_' + Math.random().toString(36).substr(2, 6).toUpperCase();
+    const resolvedTabs = resolveCollaboratorTabs(employeeFormData.permissions?.tabs);
+    const resolvedPermissions = {
+      open_os: employeeFormData.permissions?.open_os ?? true,
+      sell: employeeFormData.permissions?.sell ?? true,
+      view_finance: employeeFormData.permissions?.view_finance ?? false,
+      edit_price: employeeFormData.permissions?.edit_price ?? false,
+      cancel_sale: employeeFormData.permissions?.cancel_sale ?? false,
+      tabs: resolvedTabs
+    };
     
     const newUser: User = {
       id: userId,
@@ -628,7 +638,8 @@ const SettingsTab: React.FC<Props> = ({
       password: newUserPassword || undefined,
       photo: newUserPhoto,
       specialty: newUserSpecialty,
-      tenantId: tenantId
+      tenantId: tenantId,
+      allowedTabs: resolvedTabs
     };
 
     try {
@@ -644,7 +655,8 @@ const SettingsTab: React.FC<Props> = ({
           userId: userId,
           name: newUserName,
           photoUrl: newUserPhoto || undefined,
-          tenantId: tenantId as any
+          tenantId: tenantId as any,
+          permissions: resolvedPermissions
         };
         const empRes = await OnlineDB.upsertEmployee(tenantId, employeeData);
         if (!empRes.success) throw new Error(empRes.message);
@@ -656,8 +668,19 @@ const SettingsTab: React.FC<Props> = ({
           updatedUsers.push(newUserWithUsername);
         }
         
-        setSettings({ ...settings, users: updatedUsers });
-        await OfflineSync.saveUser(tenantId, newUserWithUsername);
+        const updatedSettings: AppSettings = {
+          ...settings,
+          users: updatedUsers,
+          collaboratorTabs: {
+            ...(settings.collaboratorTabs || {}),
+            [userId]: resolvedTabs
+          }
+        };
+        setSettings(updatedSettings);
+        await Promise.all([
+          OfflineSync.saveUser(tenantId, newUserWithUsername),
+          OfflineSync.saveSettings(tenantId, updatedSettings)
+        ]);
         
         // Refresh employees list
         const updatedEmps = await OnlineDB.fetchEmployees(tenantId);
@@ -674,7 +697,7 @@ const SettingsTab: React.FC<Props> = ({
           role: 'vendedor',
           status: 'active',
           commissionType: 'sales_percent',
-          permissions: { open_os: true, sell: true, view_finance: false, edit_price: false, cancel_sale: false }
+          permissions: { open_os: true, sell: true, view_finance: false, edit_price: false, cancel_sale: false, tabs: { ...DEFAULT_COLLABORATOR_TABS } }
         });
         triggerSaveFeedback(isEditingUser ? "Perfil Atualizado!" : "Perfil Criado!");
       } else {
@@ -698,13 +721,16 @@ const SettingsTab: React.FC<Props> = ({
       role: 'vendedor',
       status: 'active',
       commissionType: 'sales_percent',
-      permissions: { open_os: true, sell: true, view_finance: false, edit_price: false, cancel_sale: false }
+      permissions: { open_os: true, sell: true, view_finance: false, edit_price: false, cancel_sale: false, tabs: { ...DEFAULT_COLLABORATOR_TABS } }
     });
     setIsUserModalOpen(true);
   };
 
   const openEditUserModal = (user: User) => {
     const emp = employees.find(e => e.userId === user.id);
+    const existingTabs = resolveCollaboratorTabs(
+      emp?.permissions?.tabs || user.allowedTabs || settings.collaboratorTabs?.[user.id]
+    );
     setIsEditingUser(true);
     setEditingUserId(user.id);
     setNewUserName(user.name);
@@ -713,13 +739,23 @@ const SettingsTab: React.FC<Props> = ({
     setNewUserPassword('');
     
     if (emp) {
-      setEmployeeFormData(emp);
+      setEmployeeFormData({
+        ...emp,
+        permissions: {
+          open_os: emp.permissions?.open_os ?? true,
+          sell: emp.permissions?.sell ?? true,
+          view_finance: emp.permissions?.view_finance ?? false,
+          edit_price: emp.permissions?.edit_price ?? false,
+          cancel_sale: emp.permissions?.cancel_sale ?? false,
+          tabs: existingTabs
+        }
+      });
     } else {
       setEmployeeFormData({
         role: 'vendedor',
         status: 'active',
         commissionType: 'sales_percent',
-        permissions: { open_os: true, sell: true, view_finance: false, edit_price: false, cancel_sale: false }
+        permissions: { open_os: true, sell: true, view_finance: false, edit_price: false, cancel_sale: false, tabs: existingTabs }
       });
     }
     setIsUserModalOpen(true);
@@ -1524,35 +1560,137 @@ const SettingsTab: React.FC<Props> = ({
                   </div>
 
                   {/* Permissões */}
-                  {isEditingUser && (
-                    <div className="space-y-2">
-                      <h4 className="text-[9px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1.5">
-                        <Shield size={12} /> Permissões de Acesso
-                      </h4>
-                      <div className="grid grid-cols-2 gap-2">
-                        {[
-                          { key: 'open_os', label: 'Abrir O.S.' },
-                          { key: 'sell', label: 'Realizar Vendas' },
-                          { key: 'view_finance', label: 'Ver Financeiro' },
-                          { key: 'edit_price', label: 'Editar Preços' },
-                          { key: 'cancel_sale', label: 'Cancelar Vendas' },
-                        ].map(perm => (
-                          <label key={perm.key} className="flex items-center gap-2.5 p-2.5 bg-slate-50 border border-slate-100 rounded-xl cursor-pointer hover:bg-white transition-all">
-                            <input 
-                              type="checkbox"
-                              checked={(employeeFormData.permissions as any)?.[perm.key]}
-                              onChange={e => setEmployeeFormData({
-                                ...employeeFormData,
-                                permissions: { ...employeeFormData.permissions, [perm.key]: e.target.checked } as any
-                              })}
-                              className="w-4 h-4 text-blue-600 rounded border-slate-300 focus:ring-blue-500"
-                            />
-                            <span className="text-[10px] font-bold text-slate-700 uppercase tracking-tight">{perm.label}</span>
-                          </label>
-                        ))}
-                      </div>
+                  <div className="space-y-2">
+                    <h4 className="text-[9px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1.5">
+                      <Shield size={12} /> Permissões de Acesso
+                    </h4>
+                    <div className="grid grid-cols-2 gap-2">
+                      {[
+                        { key: 'open_os', label: 'Abrir O.S.' },
+                        { key: 'sell', label: 'Realizar Vendas' },
+                        { key: 'view_finance', label: 'Ver Financeiro' },
+                        { key: 'edit_price', label: 'Editar Preços' },
+                        { key: 'cancel_sale', label: 'Cancelar Vendas' },
+                      ].map(perm => (
+                        <label key={perm.key} className="flex items-center gap-2.5 p-2.5 bg-slate-50 border border-slate-100 rounded-xl cursor-pointer hover:bg-white transition-all">
+                          <input 
+                            type="checkbox"
+                            checked={!!(employeeFormData.permissions as any)?.[perm.key]}
+                            onChange={e => setEmployeeFormData({
+                              ...employeeFormData,
+                              permissions: { ...employeeFormData.permissions, [perm.key]: e.target.checked } as any
+                            })}
+                            className="w-4 h-4 text-blue-600 rounded border-slate-300 focus:ring-blue-500"
+                          />
+                          <span className="text-[10px] font-bold text-slate-700 uppercase tracking-tight">{perm.label}</span>
+                        </label>
+                      ))}
                     </div>
-                  )}
+                  </div>
+
+                  {/* Abas Visíveis do Colaborador */}
+                  {(() => {
+                    const tabOptions = getCollaboratorTabOptionsForStore(enabledFeatures as any, settings.businessSegment);
+                    const currentTabs = resolveCollaboratorTabs(employeeFormData.permissions?.tabs);
+                    const activeCount = tabOptions.filter(opt => currentTabs[opt.id]).length;
+
+                    return (
+                      <div className="p-3.5 bg-slate-50 rounded-2xl space-y-2.5 border border-slate-100">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <h4 className="text-[9px] font-black text-slate-500 uppercase tracking-widest flex items-center gap-1.5">
+                            <Layout size={12} className="text-blue-600" /> Abas do Colaborador ({activeCount}/{tabOptions.length})
+                          </h4>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const allOn: Record<string, boolean> = {};
+                                tabOptions.forEach(o => { allOn[o.id] = true; });
+                                setEmployeeFormData({
+                                  ...employeeFormData,
+                                  permissions: {
+                                    ...employeeFormData.permissions,
+                                    tabs: { ...currentTabs, ...allOn }
+                                  } as any
+                                });
+                              }}
+                              className="px-2 py-1 rounded-lg bg-white border border-slate-200 text-[9px] font-black uppercase text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
+                            >
+                              Ativar Todas
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEmployeeFormData({
+                                  ...employeeFormData,
+                                  permissions: {
+                                    ...employeeFormData.permissions,
+                                    tabs: { ...DEFAULT_COLLABORATOR_TABS }
+                                  } as any
+                                });
+                              }}
+                              className="px-2 py-1 rounded-lg bg-white border border-slate-200 text-[9px] font-black uppercase text-slate-500 hover:bg-slate-100 transition-colors cursor-pointer"
+                            >
+                              Padrão
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          {tabOptions.map(tab => {
+                            const isEnabled = !!currentTabs[tab.id];
+                            return (
+                              <button
+                                key={tab.id}
+                                type="button"
+                                onClick={() => setEmployeeFormData({
+                                  ...employeeFormData,
+                                  permissions: {
+                                    ...employeeFormData.permissions,
+                                    tabs: {
+                                      ...currentTabs,
+                                      [tab.id]: !isEnabled
+                                    }
+                                  } as any
+                                })}
+                                className={`flex items-center justify-between gap-2.5 p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                                  isEnabled
+                                    ? 'bg-white border-blue-200 shadow-xs'
+                                    : 'bg-slate-100/70 border-slate-200/60 opacity-75'
+                                }`}
+                              >
+                                <div className="min-w-0">
+                                  <span className={`block text-[10px] font-black uppercase tracking-tight truncate ${isEnabled ? 'text-slate-800' : 'text-slate-500'}`}>
+                                    {tab.label}
+                                  </span>
+                                  <span className="block text-[9px] text-slate-400 font-medium truncate">
+                                    {tab.description}
+                                  </span>
+                                </div>
+                                <span
+                                  className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                                    isEnabled ? 'bg-blue-600' : 'bg-slate-300'
+                                  }`}
+                                >
+                                  <span
+                                    className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-xs transition-transform ${
+                                      isEnabled ? 'translate-x-4.5' : 'translate-x-1'
+                                    }`}
+                                  />
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {activeCount === 0 && (
+                          <p className="text-[10px] font-bold text-amber-600 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+                            Atenção: nenhuma aba está ativada para este colaborador. Ative pelo menos uma aba para ele conseguir navegar no sistema.
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 <button 
@@ -2214,7 +2352,7 @@ const SettingsTab: React.FC<Props> = ({
             <div className="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
               <CreditCard size={16} />
             </div>
-            <span className="text-[9px] font-black text-slate-700 uppercase leading-tight">Cartão de Visita</span>
+            <span className="text-[9px] font-black text-slate-700 uppercase leading-tight">Cartão & Pix</span>
           </button>
 
           {enabledFeatures?.profiles !== false && (
@@ -2483,7 +2621,7 @@ const SettingsTab: React.FC<Props> = ({
         <div className="py-2.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <Layout size={14} className="text-slate-400 shrink-0" />
-            <span className="text-[10px] font-black text-slate-700 uppercase tracking-wider">Itens / página</span>
+            <span className="text-[10px] font-black text-slate-700 uppercase tracking-wider">ItensSS / página</span>
           </div>
           <div className="flex items-center gap-1">
             {[8, 16, 32, 64].map(num => (

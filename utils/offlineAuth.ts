@@ -143,7 +143,8 @@ export class OfflineAuth {
               id: matchedUser.id ? String(matchedUser.id) : tenantId || 'temp',
               name: matchedUser.name || matchedUser.username,
               role: (matchedUser.role as any) || 'admin',
-              photo: matchedUser.photo || null
+              photo: matchedUser.photo || null,
+              allowedTabs: matchedUser.allowedTabs || settings?.collaboratorTabs?.[String(matchedUser.id)]
             };
             const sessionObj = {
               isLoggedIn: true,

@@ -1,0 +1,157 @@
+
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="theme-color" content="#ffffff">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Lojas Cloud">
+    <link rel="apple-touch-icon" href="/icon.svg">
+    <link rel="icon" type="image/svg+xml" href="/icon.svg">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <title>Lojas Cloud – Sistema PDV, Frente de Caixa & Gestão para Lojas e Assistência Técnica</title>
+    <meta name="description" content="Sistema completo de Frente de Caixa (PDV), Gestão de Lojas, Ordens de Serviço (O.S.), NFC-e e Finanças na Nuvem. Teste grátis hoje mesmo!">
+    <meta name="keywords" content="sistema pdv, frente de caixa, gestao de lojas, ordem de servico, assistencia tecnica, sistema para loja, nfc-e, emissor fiscal, controle de estoque, lojas cloud, software para lojistas">
+    <meta name="author" content="Lojas Cloud">
+    <meta name="robots" content="index, follow">
+    <link rel="canonical" href="https://lojascloud.com.br/">
+
+    <!-- OpenGraph Social Share Cards -->
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://lojascloud.com.br/">
+    <meta property="og:title" content="Lojas Cloud – Sistema PDV, Frente de Caixa & Gestão para Lojas e Assistência Técnica">
+    <meta property="og:description" content="Sistema completo de Frente de Caixa (PDV), Gestão de Lojas, Ordens de Serviço (O.S.), NFC-e e Finanças na Nuvem. Teste grátis!">
+    <meta property="og:site_name" content="Lojas Cloud">
+    <meta property="og:locale" content="pt_BR">
+
+    <!-- Twitter / X Cards -->
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="Lojas Cloud – Sistema PDV, Frente de Caixa & Gestão">
+    <meta name="twitter:description" content="Sistema completo de Frente de Caixa (PDV), Gestão de Lojas e Ordens de Serviço na Nuvem.">
+
+    <!-- Schema.org Structured Data (JSON-LD) -->
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "SoftwareApplication",
+      "name": "Lojas Cloud",
+      "operatingSystem": "All",
+      "applicationCategory": "BusinessApplication",
+      "description": "Sistema completo de Frente de Caixa (PDV), Gestão de Lojas, Ordens de Serviço (O.S.), NFC-e e Controle de Estoque na Nuvem.",
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "BRL"
+      },
+      "aggregateRating": {
+        "@type": "AggregateRating",
+        "ratingValue": "4.9",
+        "reviewCount": "1250"
+      }
+    }
+    </script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --primary: #2563eb;
+            --sidebar: #0f172a;
+            --bg-app: #ffffff;
+        }
+        body { 
+            font-family: 'Inter', sans-serif; 
+            -webkit-tap-highlight-color: transparent; 
+            background-color: var(--bg-app);
+            overscroll-behavior-y: none;
+        }
+        
+        @media (display-mode: standalone) {
+            html, body {
+                overscroll-behavior: none;
+            }
+        }
+        
+        .bg-custom-primary { background-color: var(--primary) !important; }
+        .text-custom-primary { color: var(--primary) !important; }
+        .border-custom-primary { border-color: var(--primary) !important; }
+
+        #app-loader {
+            position: fixed; inset: 0; background: #ffffff;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            z-index: 9999; transition: opacity 0.4s ease-out;
+            pointer-events: none;
+        }
+        .spinner {
+            width: 50px; height: 50px; border: 5px solid rgba(0,0,0,0.05);
+            border-left-color: #2563eb; border-radius: 50%; animation: spin 0.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        
+        @media print {
+            body { background: white !important; margin: 0; padding: 0; }
+            #root { display: none !important; }
+            #print-section {
+                display: block !important;
+                position: absolute;
+                left: 0;
+                top: 0;
+                width: 100%;
+                display: flex !important;
+                justify-content: center;
+            }
+            #print-section > div {
+                margin: 0 auto !important;
+            }
+        }
+        #print-section { display: none; }
+
+        ::-webkit-scrollbar { display: none; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: transparent; }
+    </style>
+  <script type="module" crossorigin src="/assets/index-BtLoBocq.js"></script>
+  <link rel="stylesheet" crossorigin href="/assets/index-BoGZcJHz.css">
+<link rel="manifest" href="/manifest.webmanifest"></head>
+<body class="bg-white text-slate-900 overflow-x-hidden">
+    <div id="app-loader">
+        <div class="spinner"></div>
+        <p style="color: #3b82f6; font-size: 10px; font-weight: 900; text-transform: uppercase; margin-top: 20px; letter-spacing: 0.3em;">Carregando Interface</p>
+    </div>
+    
+    <div id="root"></div>
+    <div id="print-section"></div>
+
+    <script>
+        window.addEventListener('beforeinstallprompt', (e) => {
+            console.log('GLOBAL: beforeinstallprompt capturado');
+            e.preventDefault();
+            window.deferredPrompt = e;
+        });
+        
+        function removeAppLoader() {
+            var loader = document.getElementById('app-loader');
+            if (loader) {
+                loader.style.opacity = '0';
+                setTimeout(function() {
+                    try {
+                        if (loader && loader.parentNode) {
+                            loader.parentNode.removeChild(loader);
+                        }
+                    } catch(e) {}
+                }, 400);
+            }
+        }
+
+        if (document.readyState === 'complete') {
+            setTimeout(removeAppLoader, 400);
+        } else {
+            window.addEventListener('load', function() { setTimeout(removeAppLoader, 400); });
+        }
+        // Fallback garantido: esconde o loader após no máximo 1.8 segundos
+        setTimeout(removeAppLoader, 1800);
+    </script>
+</body>
+</html>

@@ -23,6 +23,20 @@ export interface OfflineAuthCacheItem {
   lastLogin: number;
 }
 
+export interface SaleReceiptRecord {
+  id: string;
+  tenantId: string;
+  transactionId: string;
+  customerPhone?: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  dataUrl: string;
+  totalAmount: number;
+  saleDate: string;
+  createdAt: string;
+}
+
 export class AssistenciaProDB extends Dexie {
   orders!: Table<ServiceOrder & { tenantId: string }, string>;
   products!: Table<Product & { tenantId: string }, string>;
@@ -36,6 +50,7 @@ export class AssistenciaProDB extends Dexie {
   fiscalNcm!: Table<FiscalNcmRecord, string>;
   fiscalCest!: Table<FiscalCestRecord, string>;
   fiscalCfop!: Table<FiscalCfopRecord, string>;
+  saleReceipts!: Table<SaleReceiptRecord, string>;
 
   constructor() {
     super('AssistenciaPro_OfflineDB');
@@ -58,6 +73,9 @@ export class AssistenciaProDB extends Dexie {
       fiscalNcm: 'code, description',
       fiscalCest: 'code, ncm',
       fiscalCfop: 'code'
+    });
+    this.version(5).stores({
+      saleReceipts: 'id, tenantId, transactionId, customerPhone, createdAt'
     });
   }
 }

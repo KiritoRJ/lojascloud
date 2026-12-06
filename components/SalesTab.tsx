@@ -16,6 +16,17 @@ import { PosScannerCatalog } from './pos/PosScannerCatalog';
 import { PosCheckoutModal } from './pos/PosCheckoutModal';
 import { PosTerminalsModal } from './pos/PosTerminalsModal';
 import { usePosTerminals } from '../utils/usePosTerminals';
+import {
+  buildSaleWhatsAppText,
+  downloadSaveAndShareSaleReceipt,
+  formatBrazilianPhoneMask,
+  generateSaleReceiptWebP,
+  normalizeSaleWhatsAppNumber,
+  SaleReceiptPayload,
+  saveSaleReceiptToStorage,
+  shareSaleReceiptNativeFile,
+  triggerReceiptDownload
+} from '../utils/saleReceiptGenerator';
 
 interface Props {
   products: Product[];
@@ -73,6 +84,8 @@ const SalesTab: React.FC<Props> = ({
   const [lastChange, setLastChange] = useState(0);
   const [lastPaymentEntries, setLastPaymentEntries] = useState<PaymentEntry[]>([]);
   const [lastReceiptNotes, setLastReceiptNotes] = useState('');
+  const [lastSellerName, setLastSellerName] = useState('');
+  const [lastCustomerPhone, setLastCustomerPhone] = useState('');
   const [lastAddedProduct, setLastAddedProduct] = useState<Product | null>(null);
   const [layoutMode, setLayoutMode] = useState<'small' | 'medium' | 'list'>(settings.salesLayout || 'small');
 
@@ -101,6 +114,13 @@ const SalesTab: React.FC<Props> = ({
   const [showCartDrawer, setShowCartDrawer] = useState(false);
   const [showCheckoutModal, setShowCheckoutModal] = useState(false);
   const [showPrintConfirmModal, setShowPrintConfirmModal] = useState(false);
+  const [showWhatsAppPanel, setShowWhatsAppPanel] = useState(false);
+  const [whatsAppPhoneInput, setWhatsAppPhoneInput] = useState('');
+  const [whatsAppPhoneError, setWhatsAppPhoneError] = useState<string | null>(null);
+  const [isSharingWhatsApp, setIsSharingWhatsApp] = useState(false);
+  const [whatsAppShareFeedback, setWhatsAppShareFeedback] = useState<{ text: string; directUrl?: string } | null>(null);
+  const [autoSavedReceiptInfo, setAutoSavedReceiptInfo] = useState<{ fileName: string; sizeKb: string } | null>(null);
+  const whatsAppInputRef = useRef<HTMLInputElement>(null);
   const [emittedFiscalNote, setEmittedFiscalNote] = useState<NfceNfeItem | null>(null);
   const [showFiscalDanfeModal, setShowFiscalDanfeModal] = useState(false);
   const [customerFiscalCpf, setCustomerFiscalCpf] = useState('');
@@ -673,7 +693,7 @@ const SalesTab: React.FC<Props> = ({
     } catch {}
   };
 
-  const handleFinalizeSale = async () => {
+  const handleFinalizeSale = async (openWhatsAppDirectly = false) => {
     // Prevenção imediata de cliques rápidos duplicados (Debounce / Concurrency Lock)
     if (isSubmittingSaleRef.current || isSubmittingSale) return;
     if (cart.length === 0) return;
@@ -711,6 +731,7 @@ const SalesTab: React.FC<Props> = ({
       const resolvedSellerId = chosenEmp?.id || (chosenEmp as any)?.userId || currentUser?.id || 'admin';
 
       const trimmedNotes = receiptNotes.trim();
+      const snapshotCustomerPhone = customerFiscalPhone.trim();
       const newSales: Sale[] = cart.map((item, index) => {
         const effectiveUnit = getProductEffectivePrice(item.product);
         const itemTotal = effectiveUnit * item.quantity;
@@ -742,6 +763,7 @@ const SalesTab: React.FC<Props> = ({
           transactionId,
           terminalNumber,
           terminalName,
+          customerPhone: snapshotCustomerPhone || undefined,
           notes: trimmedNotes || undefined
         };
 
@@ -762,18 +784,28 @@ const SalesTab: React.FC<Props> = ({
         if (cartItem) return { ...p, quantity: p.quantity - cartItem.quantity };
         return p;
       });
+      const snapshotCart = [...cart];
+      const snapshotPaymentEntries = [...paymentEntries];
+
       setProducts(updatedProducts);
       setSales([...newSales, ...sales]);
       setLastSaleAmount(finalTotal); // Record the actual sale amount, not the received amount
       setLastSurcharge(surchargeAmount);
       setLastDiscount(totalDiscount);
       setLastChange(change);
-      setLastPaymentEntries([...paymentEntries]);
+      setLastPaymentEntries(snapshotPaymentEntries);
       setLastReceiptNotes(trimmedNotes);
-      setLastTransactionItems([...cart]);
+      setLastSellerName(resolvedSellerName);
+      setLastCustomerPhone(snapshotCustomerPhone);
+      setLastTransactionItems(snapshotCart);
       setLastPaymentMethod(paymentEntries.map(p => p.method === 'Cartão' && p.installments && p.installments > 1 ? `${p.method} (${p.installments}x)` : p.method).join(', '));
       setLastTransactionId(transactionId);
       setLastSaleDate(date);
+      setWhatsAppPhoneInput(snapshotCustomerPhone ? formatBrazilianPhoneMask(snapshotCustomerPhone) : '');
+      setShowWhatsAppPanel(openWhatsAppDirectly);
+      setWhatsAppPhoneError(null);
+      setWhatsAppShareFeedback(null);
+      setAutoSavedReceiptInfo(null);
 
       // EMISSÃO AUTOMÁTICA DE NOTA FISCAL (NFC-e / SEFAZ)
       let autoNote: NfceNfeItem | null = null;
@@ -849,6 +881,32 @@ const SalesTab: React.FC<Props> = ({
       }
       setEmittedFiscalNote(autoNote);
 
+      // Salva automaticamente o comprovante leve (.webp) no armazenamento local do dispositivo
+      const autoReceiptPayload: SaleReceiptPayload = {
+        tenantId: tenantId || 'local',
+        transactionId,
+        saleDate: date,
+        sellerName: resolvedSellerName,
+        items: snapshotCart,
+        totalAmount: finalTotal,
+        discount: totalDiscount,
+        surcharge: surchargeAmount,
+        change,
+        paymentEntries: snapshotPaymentEntries,
+        notes: trimmedNotes || undefined,
+        customerPhone: snapshotCustomerPhone || undefined,
+        fiscalNote: autoNote
+      };
+      generateSaleReceiptWebP(autoReceiptPayload, settings)
+        .then(async (img) => {
+          await saveSaleReceiptToStorage(autoReceiptPayload, img);
+          setAutoSavedReceiptInfo({
+            fileName: img.fileName,
+            sizeKb: `${Math.max(1, Math.round(img.sizeBytes / 1024))} KB`
+          });
+        })
+        .catch(() => {});
+
       setCart([]);
       setLastAddedProduct(null);
       setTotalDiscount(0);
@@ -861,11 +919,186 @@ const SalesTab: React.FC<Props> = ({
       setShowCheckoutModal(false);
       setShowCartDrawer(false);
       
-      // Abre popup de confirmação para impressão na impressora e envio da nota
+      // Abre popup de confirmação para impressão na impressora e envio da nota / WhatsApp
       setShowPrintConfirmModal(true);
+
+      if (openWhatsAppDirectly) {
+        const digits = snapshotCustomerPhone.replace(/\D/g, '');
+        if (digits.length >= 10) {
+          try {
+            const shareRes = await downloadSaveAndShareSaleReceipt(autoReceiptPayload, settings, snapshotCustomerPhone);
+            const sizeKb = `${Math.max(1, Math.round(shareRes.image.sizeBytes / 1024))} KB`;
+            const extLabel = shareRes.image.mimeType === 'image/webp' ? 'WEBP' : 'PNG';
+            setAutoSavedReceiptInfo({ fileName: shareRes.image.fileName, sizeKb });
+            setWhatsAppShareFeedback({
+              text: shareRes.usedAndroidBridge
+                ? `Comprovante ${extLabel} (${sizeKb}) salvo! Selecione o WhatsApp para enviar ou abra o chat direto abaixo.`
+                : shareRes.copiedToClipboard
+                  ? `Comprovante ${extLabel} (${sizeKb}) baixado e copiado! Cole (Ctrl+V) no WhatsApp da pessoa.`
+                  : `Comprovante ${extLabel} (${sizeKb}) baixado! Se o WhatsApp não abriu automaticamente, clique no botão abaixo.`,
+              directUrl: shareRes.waUrl
+            });
+          } catch {}
+        } else {
+          setTimeout(() => {
+            whatsAppInputRef.current?.focus();
+          }, 120);
+        }
+      }
     } finally {
       isSubmittingSaleRef.current = false;
       setIsSubmittingSale(false);
+    }
+  };
+
+  const buildCurrentReceiptPayload = (phoneOverride?: string): SaleReceiptPayload => ({
+    tenantId: tenantId || 'local',
+    transactionId: lastTransactionId,
+    saleDate: lastSaleDate || new Date().toISOString(),
+    sellerName: lastSellerName || currentUser?.name || 'Sistema',
+    items: lastTransactionItems,
+    totalAmount: lastSaleAmount,
+    discount: lastDiscount,
+    surcharge: lastSurcharge,
+    change: lastChange,
+    paymentEntries: lastPaymentEntries,
+    notes: lastReceiptNotes.trim() || undefined,
+    customerPhone: (phoneOverride ?? lastCustomerPhone) || undefined,
+    fiscalNote: emittedFiscalNote
+  });
+
+  const handleOpenWhatsAppPanel = () => {
+    setWhatsAppPhoneError(null);
+    setWhatsAppShareFeedback(null);
+    if (!whatsAppPhoneInput && lastCustomerPhone) {
+      setWhatsAppPhoneInput(formatBrazilianPhoneMask(lastCustomerPhone));
+    }
+    setShowWhatsAppPanel(true);
+    setTimeout(() => {
+      whatsAppInputRef.current?.focus();
+    }, 80);
+  };
+
+  const handleConfirmWhatsAppShare = async () => {
+    const digits = whatsAppPhoneInput.replace(/\D/g, '');
+    if (digits.length < 10) {
+      setWhatsAppPhoneError('Informe o WhatsApp do cliente com DDD (ex: 11 99999-8888).');
+      whatsAppInputRef.current?.focus();
+      return;
+    }
+
+    setWhatsAppPhoneError(null);
+    setIsSharingWhatsApp(true);
+    try {
+      const payload = buildCurrentReceiptPayload(whatsAppPhoneInput);
+      const res = await downloadSaveAndShareSaleReceipt(payload, settings, whatsAppPhoneInput);
+      setLastCustomerPhone(whatsAppPhoneInput);
+      const sizeKb = `${Math.max(1, Math.round(res.image.sizeBytes / 1024))} KB`;
+      const extLabel = res.image.mimeType === 'image/webp' ? 'WEBP' : 'PNG';
+      setAutoSavedReceiptInfo({ fileName: res.image.fileName, sizeKb });
+
+      if (res.usedAndroidBridge) {
+        setWhatsAppShareFeedback({
+          text: `Comprovante ${extLabel} (${sizeKb}) salvo no armazenamento! Selecione o WhatsApp para enviar.`,
+          directUrl: res.waUrl
+        });
+      } else {
+        setWhatsAppShareFeedback({
+          text: res.copiedToClipboard
+            ? `Comprovante ${extLabel} (${sizeKb}) baixado, salvo no armazenamento e copiado! Cole (Ctrl+V) no WhatsApp.`
+            : `Comprovante ${extLabel} (${sizeKb}) baixado no aparelho, salvo no armazenamento e WhatsApp pronto abaixo!`,
+          directUrl: res.waUrl
+        });
+      }
+    } catch (err) {
+      console.error('Erro ao compartilhar comprovante no WhatsApp:', err);
+      setWhatsAppPhoneError('Não foi possível gerar a imagem do comprovante.');
+    } finally {
+      setIsSharingWhatsApp(false);
+    }
+  };
+
+  const handleQuickTextWhatsAppShare = () => {
+    const digits = whatsAppPhoneInput.replace(/\D/g, '');
+    if (digits.length < 10) {
+      setWhatsAppPhoneError('Informe o WhatsApp do cliente com DDD (ex: 11 99999-8888).');
+      whatsAppInputRef.current?.focus();
+      return;
+    }
+    setWhatsAppPhoneError(null);
+    const payload = buildCurrentReceiptPayload(whatsAppPhoneInput);
+    const normalizedPhone = normalizeSaleWhatsAppNumber(whatsAppPhoneInput);
+    const directText = buildSaleWhatsAppText(payload, settings);
+    const waUrl = normalizedPhone
+      ? `https://wa.me/${normalizedPhone}?text=${encodeURIComponent(directText)}`
+      : `https://wa.me/?text=${encodeURIComponent(directText)}`;
+    setLastCustomerPhone(whatsAppPhoneInput);
+    try {
+      window.open(waUrl, '_blank', 'noopener,noreferrer');
+    } catch {}
+    setWhatsAppShareFeedback({
+      text: 'Conversa no WhatsApp aberta com o resumo completo da venda!',
+      directUrl: waUrl
+    });
+  };
+
+  const handleNativeShareWebP = async () => {
+    setIsSharingWhatsApp(true);
+    setWhatsAppPhoneError(null);
+    try {
+      const payload = buildCurrentReceiptPayload(whatsAppPhoneInput);
+      const image = await generateSaleReceiptWebP(payload, settings);
+      await saveSaleReceiptToStorage(payload, image);
+      const text = buildSaleWhatsAppText(payload, settings);
+      const shared = await shareSaleReceiptNativeFile(image, text);
+      if (!shared) {
+        const androidBridge = typeof window !== 'undefined' ? (window as any).AndroidBridge : null;
+        if (androidBridge?.shareFile) {
+          androidBridge.shareFile(image.dataUrl.split(',')[1] || '', image.fileName, image.mimeType);
+        } else {
+          triggerReceiptDownload(image);
+        }
+      }
+      const sizeKb = `${Math.max(1, Math.round(image.sizeBytes / 1024))} KB`;
+      setAutoSavedReceiptInfo({ fileName: image.fileName, sizeKb });
+      setWhatsAppShareFeedback({
+        text: shared
+          ? `Comprovante (${sizeKb}) compartilhado!`
+          : `Comprovante (${sizeKb}) baixado e salvo no armazenamento!`
+      });
+    } catch (err) {
+      console.error('Erro ao compartilhar imagem do comprovante:', err);
+      setWhatsAppPhoneError('Erro ao gerar o comprovante.');
+    } finally {
+      setIsSharingWhatsApp(false);
+    }
+  };
+
+  const handleDownloadOnlyWebP = async () => {
+    setIsSharingWhatsApp(true);
+    setWhatsAppPhoneError(null);
+    try {
+      const payload = buildCurrentReceiptPayload(whatsAppPhoneInput);
+      const image = await generateSaleReceiptWebP(payload, settings);
+      await saveSaleReceiptToStorage(payload, image);
+      const sizeKb = `${Math.max(1, Math.round(image.sizeBytes / 1024))} KB`;
+      const extLabel = image.mimeType === 'image/webp' ? 'WEBP' : 'PNG';
+      setAutoSavedReceiptInfo({ fileName: image.fileName, sizeKb });
+
+      const androidBridge = typeof window !== 'undefined' ? (window as any).AndroidBridge : null;
+      if (androidBridge?.shareFile) {
+        androidBridge.shareFile(image.dataUrl.split(',')[1] || '', image.fileName, image.mimeType);
+      } else {
+        triggerReceiptDownload(image);
+      }
+      setWhatsAppShareFeedback({
+        text: `Comprovante ${extLabel} (${sizeKb}) baixado e salvo no armazenamento!`
+      });
+    } catch (err) {
+      console.error('Erro ao baixar comprovante:', err);
+      setWhatsAppPhoneError('Erro ao baixar o comprovante.');
+    } finally {
+      setIsSharingWhatsApp(false);
     }
   };
 
@@ -880,7 +1113,7 @@ const SalesTab: React.FC<Props> = ({
     }, 300);
   };
 
-  const reprintReceipt = (sale: Sale) => {
+  const hydrateReceiptFromSale = (sale: Sale) => {
     const relatedSales = sales.filter(s => s.transactionId === sale.transactionId);
     
     // Reconstruct cart items from sales
@@ -907,6 +1140,8 @@ const SalesTab: React.FC<Props> = ({
     setLastTransactionId(sale.transactionId || '');
     setLastSaleDate(sale.date);
     setLastPaymentMethod(sale.paymentMethod || '');
+    setLastSellerName(sale.sellerName || currentUser?.name || 'Sistema');
+    setLastCustomerPhone(sale.customerPhone || '');
     
     if (sale.paymentEntriesJson) {
       try {
@@ -944,10 +1179,27 @@ const SalesTab: React.FC<Props> = ({
     setLastChange(sale.change || 0);
     const existingNote = sale.notes || relatedSales.find(s => s.notes)?.notes || getStoredSaleNote(tenantId, sale.transactionId) || '';
     setLastReceiptNotes(existingNote);
-    
+    setEmittedFiscalNote(null);
+  };
+
+  const reprintReceipt = (sale: Sale) => {
+    hydrateReceiptFromSale(sale);
     setTimeout(() => {
       window.print();
     }, 500);
+  };
+
+  const openWhatsAppShareForHistorySale = (sale: Sale) => {
+    hydrateReceiptFromSale(sale);
+    setWhatsAppPhoneInput(sale.customerPhone ? formatBrazilianPhoneMask(sale.customerPhone) : '');
+    setWhatsAppPhoneError(null);
+    setWhatsAppShareFeedback(null);
+    setAutoSavedReceiptInfo(null);
+    setShowWhatsAppPanel(true);
+    setShowPrintConfirmModal(true);
+    setTimeout(() => {
+      whatsAppInputRef.current?.focus();
+    }, 100);
   };
 
   const categories = useMemo(() => {
@@ -1120,13 +1372,17 @@ const SalesTab: React.FC<Props> = ({
 
       if (showPrintConfirmModal) {
         const modalActiveTag = (document.activeElement?.tagName || '').toUpperCase();
-        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey || modalActiveTag !== 'TEXTAREA')) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          if (showWhatsAppPanel) {
+            setShowWhatsAppPanel(false);
+          } else {
+            setShowPrintConfirmModal(false);
+            setEmittedFiscalNote(null);
+          }
+        } else if (e.key === 'Enter' && !showWhatsAppPanel && modalActiveTag !== 'TEXTAREA' && modalActiveTag !== 'INPUT') {
           e.preventDefault();
           handleConfirmPrint();
-        } else if (e.key === 'Escape') {
-          e.preventDefault();
-          setShowPrintConfirmModal(false);
-          setEmittedFiscalNote(null);
         }
         return;
       }
@@ -1259,6 +1515,7 @@ const SalesTab: React.FC<Props> = ({
     isTerminalsModalOpen,
     showFiscalDanfeModal,
     showPrintConfirmModal,
+    showWhatsAppPanel,
     showShortcutsHelp,
     isFullscreen,
     productSearch,
@@ -1329,6 +1586,14 @@ const SalesTab: React.FC<Props> = ({
                 </div>
                 <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
                   <p className="font-black text-emerald-600 text-sm">{formatCurrency(sale.finalPrice)}</p>
+                  <button
+                    type="button"
+                    onClick={() => openWhatsAppShareForHistorySale(sale)}
+                    className="p-2 text-emerald-600 hover:bg-emerald-50 bg-slate-50 rounded-xl active:scale-90 transition-colors cursor-pointer"
+                    title="Baixar e Compartilhar Comprovante no WhatsApp"
+                  >
+                    <MessageCircle size={14} />
+                  </button>
                   <button 
                     onClick={() => initiateCancelSale(sale)}
                     disabled={isCancelling === sale.id}
@@ -1907,7 +2172,7 @@ const SalesTab: React.FC<Props> = ({
           receiptNotes={receiptNotes}
           setReceiptNotes={setReceiptNotes}
           isSubmittingSale={isSubmittingSale}
-          onFinalizeSale={handleFinalizeSale}
+          onFinalizeSale={() => handleFinalizeSale(false)}
           onClose={() => setShowCheckoutModal(false)}
         />
       )}
@@ -2323,6 +2588,18 @@ const SalesTab: React.FC<Props> = ({
             )}
 
             <div className="w-full space-y-2">
+              {autoSavedReceiptInfo && (
+                <div className="w-full px-3 py-1.5 rounded-xl bg-emerald-50/70 border border-emerald-200/80 text-[10px] font-bold text-emerald-800 flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 truncate">
+                    <CheckCircle2 size={12} className="text-emerald-600 shrink-0" />
+                    <span className="truncate">Comprovante salvo no armazenamento</span>
+                  </span>
+                  <span className="font-mono text-[9px] bg-white px-1.5 py-0.5 rounded border border-emerald-200 shrink-0">
+                    {autoSavedReceiptInfo.sizeKb}
+                  </span>
+                </div>
+              )}
+
               <button
                 onClick={handleConfirmPrint}
                 className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-black uppercase text-xs tracking-wider shadow-lg shadow-emerald-600/20 active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer"
@@ -2332,42 +2609,145 @@ const SalesTab: React.FC<Props> = ({
                 <kbd className="font-mono text-[9px] bg-emerald-700 text-white px-1.5 py-0.5 rounded border border-emerald-400">Enter</kbd>
               </button>
 
-              {emittedFiscalNote && (
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    onClick={() => {
-                      const phone = emittedFiscalNote.customer?.phone || prompt("Digite o WhatsApp do cliente com DDD (ex: 11999998888):");
-                      if (phone) {
-                        const cleanPhone = phone.replace(/\D/g, '');
-                        const text = `*COMPROVANTE FISCAL - ${settings.storeName}*\n\n` +
-                          `✅ *Venda finalizada com sucesso!*\n` +
-                          `📄 *NFC-e Nº:* ${emittedFiscalNote.number} (Série ${emittedFiscalNote.series})\n` +
-                          `💰 *Valor Total:* ${formatCurrency(emittedFiscalNote.totals?.totalAmount ?? (emittedFiscalNote as any).total ?? 0)}\n` +
-                          `🔑 *Chave de Acesso:*\n${emittedFiscalNote.accessKey}\n\n` +
-                          `🌐 *Consulta SEFAZ:* https://www.sefaz.rs.gov.br/NFCE/NFCE-COM.aspx?p=${emittedFiscalNote.accessKey}\n\n` +
-                          `Agradecemos pela preferência!`;
-                        window.open(`https://api.whatsapp.com/send?phone=55${cleanPhone}&text=${encodeURIComponent(text)}`, '_blank');
-                      }
-                    }}
-                    className="py-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-xl font-black uppercase text-[10px] tracking-wider transition-all flex items-center justify-center gap-1.5"
-                  >
-                    <MessageCircle size={14} />
-                    Enviar WhatsApp
-                  </button>
+              {!showWhatsAppPanel ? (
+                <button
+                  type="button"
+                  onClick={handleOpenWhatsAppPanel}
+                  className="w-full py-3 bg-[#25D366] hover:bg-[#1ebe5d] text-white rounded-xl font-black uppercase text-xs tracking-wider shadow-lg shadow-emerald-500/20 transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-95"
+                >
+                  <MessageCircle size={16} />
+                  <span>COMPARTILHAR NO WHATSAPP</span>
+                </button>
+              ) : (
+                <div className="w-full bg-emerald-50/60 border border-emerald-200 rounded-2xl p-3.5 text-left space-y-2.5 animate-in fade-in slide-in-from-top-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-black uppercase text-emerald-900 flex items-center gap-1.5">
+                      <MessageCircle size={13} className="text-emerald-600" />
+                      Enviar Comprovante no WhatsApp
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowWhatsAppPanel(false)}
+                      className="p-1 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer"
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
 
-                  <button
-                    onClick={() => setShowFiscalDanfeModal(true)}
-                    className="py-2.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-xl font-black uppercase text-[10px] tracking-wider transition-all flex items-center justify-center gap-1.5"
-                  >
-                    <FileText size={14} />
-                    Ver DANFE NFC-e
-                  </button>
+                  <div className="space-y-1">
+                    <label className="text-[9px] font-black uppercase text-slate-600 block">
+                      Número do WhatsApp da Pessoa (com DDD)
+                    </label>
+                    <input
+                      ref={whatsAppInputRef}
+                      type="tel"
+                      inputMode="tel"
+                      value={whatsAppPhoneInput}
+                      onChange={(e) => {
+                        setWhatsAppPhoneInput(formatBrazilianPhoneMask(e.target.value));
+                        if (whatsAppPhoneError) setWhatsAppPhoneError(null);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          if (!isSharingWhatsApp) handleConfirmWhatsAppShare();
+                        }
+                      }}
+                      placeholder="(11) 99999-8888"
+                      className="w-full bg-white border border-emerald-300 rounded-xl px-3 py-2.5 text-xs font-bold text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20"
+                    />
+                    <p className="text-[9px] text-slate-500 font-medium">
+                      Baixa e copia o comprovante (.webp) e abre direto o WhatsApp da pessoa com o resumo da venda.
+                    </p>
+                  </div>
+
+                  {whatsAppPhoneError && (
+                    <p className="text-[10px] font-bold text-red-600 bg-red-50 border border-red-200 rounded-lg px-2.5 py-1.5">
+                      {whatsAppPhoneError}
+                    </p>
+                  )}
+
+                  {whatsAppShareFeedback && (
+                    <div className="space-y-1.5 bg-white border border-emerald-200 rounded-xl p-2.5">
+                      <p className="text-[10px] font-bold text-emerald-700 leading-snug">
+                        {whatsAppShareFeedback.text}
+                      </p>
+                      {whatsAppShareFeedback.directUrl && (
+                        <a
+                          href={whatsAppShareFeedback.directUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="w-full py-2 bg-[#25D366] hover:bg-[#1ebe5d] text-white rounded-lg text-[10px] font-black uppercase tracking-wider cursor-pointer flex items-center justify-center gap-1.5 shadow-xs"
+                        >
+                          <MessageCircle size={13} />
+                          <span>Abrir WhatsApp da Pessoa</span>
+                        </a>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-3 gap-2">
+                    <button
+                      type="button"
+                      onClick={handleConfirmWhatsAppShare}
+                      disabled={isSharingWhatsApp}
+                      className="col-span-2 py-2.5 bg-[#25D366] hover:bg-[#1ebe5d] text-white rounded-xl font-black uppercase text-[10px] tracking-wider flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition-all cursor-pointer disabled:opacity-50"
+                    >
+                      {isSharingWhatsApp ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
+                      <span>{isSharingWhatsApp ? 'Gerando...' : 'Enviar no WhatsApp'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleDownloadOnlyWebP}
+                      disabled={isSharingWhatsApp}
+                      className="py-2.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-xl font-black uppercase text-[10px] tracking-wider flex items-center justify-center gap-1 active:scale-95 transition-all cursor-pointer disabled:opacity-50"
+                      title="Baixar somente a imagem .webp e salvar no armazenamento"
+                    >
+                      <Download size={13} />
+                      <span>Baixar</span>
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={handleQuickTextWhatsAppShare}
+                      disabled={isSharingWhatsApp}
+                      className="py-2 bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-xl font-bold uppercase text-[9px] tracking-wider flex items-center justify-center gap-1 active:scale-95 transition-all cursor-pointer disabled:opacity-50"
+                    >
+                      <MessageCircle size={12} />
+                      <span>Só Texto (Rápido)</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleNativeShareWebP}
+                      disabled={isSharingWhatsApp}
+                      className="py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-xl font-bold uppercase text-[9px] tracking-wider flex items-center justify-center gap-1 active:scale-95 transition-all cursor-pointer disabled:opacity-50"
+                    >
+                      <Share2 size={12} />
+                      <span>Compartilhar Arquivo</span>
+                    </button>
+                  </div>
                 </div>
+              )}
+
+              {emittedFiscalNote && (
+                <button
+                  type="button"
+                  onClick={() => setShowFiscalDanfeModal(true)}
+                  className="w-full py-2.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-xl font-black uppercase text-[10px] tracking-wider transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <FileText size={14} />
+                  Ver DANFE NFC-e
+                </button>
               )}
               
               <button
                 onClick={() => {
                   setShowPrintConfirmModal(false);
+                  setShowWhatsAppPanel(false);
                   setEmittedFiscalNote(null);
                 }}
                 className="w-full py-2.5 text-slate-400 hover:text-slate-600 font-black uppercase text-[9px] tracking-widest transition-colors flex items-center justify-center gap-1.5 cursor-pointer"

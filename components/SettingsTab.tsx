@@ -2040,7 +2040,7 @@ const SettingsTab: React.FC<Props> = ({
       )}
 
       {/* CABEÇALHO COMPACTO + SUBMENU */}
-      <div className="flex items-center justify-between bg-white/95 backdrop-blur-md px-3.5 py-3 rounded-2xl border border-slate-100 shadow-xs">
+      <div className="relative z-30 flex items-center justify-between bg-white/95 backdrop-blur-md px-3.5 py-3 rounded-2xl border border-slate-100 shadow-xs">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
             <Store size={16} />
@@ -2235,13 +2235,12 @@ const SettingsTab: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={() => setIsAICreditsModalOpen(true)}
-                className="bg-white hover:bg-blue-50/40 p-2.5 rounded-2xl border border-slate-100 shadow-xs flex flex-col items-center justify-center text-center gap-1.5 active:scale-95 transition-all cursor-pointer relative"
+                className="bg-white hover:bg-blue-50/40 p-2.5 rounded-2xl border border-slate-100 shadow-xs flex flex-col items-center justify-center text-center gap-1.5 active:scale-95 transition-all cursor-pointer"
               >
-                <span className="absolute top-1.5 right-1.5 text-[8px] font-black bg-blue-600 text-white px-1.5 py-0.2 rounded-full">{aiCredits}</span>
                 <div className="w-8 h-8 rounded-xl bg-indigo-50 text-blue-600 flex items-center justify-center">
                   <Sparkles size={16} />
                 </div>
-                <span className="text-[9px] font-black text-slate-700 uppercase leading-tight">Créditos IA</span>
+                <span className="text-[9px] font-black text-slate-700 uppercase leading-tight">Créditos IA ({aiCredits})</span>
               </button>
 
               <button
@@ -2275,17 +2274,6 @@ const SettingsTab: React.FC<Props> = ({
                   <Package size={16} />
                 </div>
                 <span className="text-[9px] font-black text-slate-700 uppercase leading-tight">Fornecedores</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setView('theme')}
-                className="bg-white hover:bg-purple-50/40 p-2.5 rounded-2xl border border-slate-100 shadow-xs flex flex-col items-center justify-center text-center gap-1.5 active:scale-95 transition-all cursor-pointer"
-              >
-                <div className="w-8 h-8 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center">
-                  <Palette size={16} />
-                </div>
-                <span className="text-[9px] font-black text-slate-700 uppercase leading-tight">Aparência</span>
               </button>
 
               <button

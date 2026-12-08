@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { SHOW_HARDWARE_REPORT } from '../utils';
 import { 
   Loader2, 
   Smartphone, 
@@ -898,7 +899,7 @@ const PublicTrackingPage: React.FC<Props> = ({ token }) => {
         </div>
 
         {/* LAUDO DE TESTES DE HARDWARE REALIZADOS */}
-        {order.diagnosticTests && (
+        {SHOW_HARDWARE_REPORT && order.diagnosticTests && (
           <div className="bg-slate-900 rounded-3xl p-5 sm:p-6 border border-slate-800 shadow-xl space-y-4">
             <div className="flex items-center justify-between pb-2 border-b border-slate-800">
               <div className="flex items-center gap-2">

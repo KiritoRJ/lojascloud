@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Smartphone, Package, ShoppingCart, BarChart3, Settings, LogOut, Menu, X, Loader2, ShieldCheck, KeyRound, ChevronRight, Store, TrendingUp, Users, CheckCircle2, ArrowRight, ArrowLeft, Shield, Wrench, WifiOff, Sparkles, Download, HelpCircle, FileText } from 'lucide-react';
 import { ServiceOrder, Product, Sale, Transaction, AppSettings, User, Customer, BusinessSegment } from './types';
 import ServiceOrderTab from './components/ServiceOrderTab';
@@ -23,7 +23,6 @@ import { SpotlightTour } from './components/SpotlightTour';
 import { SegmentSelector } from './components/SegmentSelector';
 import { PharmacyWatermarkBackground } from './components/PharmacyWatermarkBackground';
 import { getSegmentConfig } from './utils/storeSegments';
-import { isTabAllowedForUser } from './utils/collaboratorTabs';
 import { usePWAInstall, isAppRunningStandalone } from './utils/usePWAInstall';
 import { OnlineDB, supabase } from './utils/api';
 import { OfflineSync } from './utils/offlineSync';
@@ -40,7 +39,6 @@ import {
   ConnectionStatusToast 
 } from './components/DatabaseOfflineAlert';
 import { TrialBanner } from './components/TrialBanner';
-import { checkAvailableUpdate, UpdateCheckResult } from './utils/appVersion';
 
 type Tab = 'os' | 'clientes' | 'estoque' | 'vendas' | 'fiscal' | 'financeiro' | 'config' | 'team' | 'ferramentas';
 
@@ -190,6 +188,8 @@ const App: React.FC = () => {
   }, [activeTab]);
 
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const [sidebarDrag, setSidebarDrag] = useState<number | null>(null);
+  const sidebarGesture = useRef<{ mode: 'open' | 'close'; startX: number; startY: number; width: number; locked: boolean; last: number } | null>(null);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isLogoutModalOpen, setIsLogoutModalOpen] = useState(false);
   const [isSubscriptionModalOpen, setIsSubscriptionModalOpen] = useState(false);
@@ -199,14 +199,13 @@ const App: React.FC = () => {
   const [logoutError, setLogoutError] = useState(false);
   const [isCloudConnected, setIsCloudConnected] = useState(true);
   const [isInitializing, setIsInitializing] = useState(false);
+  const [firstSyncFinished, setFirstSyncFinished] = useState(false);
   const { isInstalled, deferredPrompt, install: handleInstallApp, markAsInstalled } = usePWAInstall();
   const isActuallyInstalled = isInstalled || isAppRunningStandalone();
   const [isInstallModalOpen, setIsInstallModalOpen] = useState(false);
   const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [isAiGloballyDisabled, setIsAiGloballyDisabled] = useState(false);
-  const [touchStartX, setTouchStartX] = useState<number | null>(null);
-  const [touchStartY, setTouchStartY] = useState<number | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
 
@@ -233,46 +232,13 @@ const App: React.FC = () => {
       const admin = settings.users.find(u => u.role === 'admin');
       return admin || session?.user || settings.users[0] || null;
     }
-
-    if (session?.user && settings.users.length > 0) {
-      const freshUser = settings.users.find(
-        u => (session.user?.id && u.id === session.user.id) ||
-             (session.user?.username && u.username && u.username.toLowerCase() === session.user.username.toLowerCase())
-      );
-      if (freshUser) {
-        return {
-          ...session.user,
-          ...freshUser,
-          allowedTabs: freshUser.allowedTabs || settings.collaboratorTabs?.[freshUser.id] || session.user.allowedTabs
-        };
-      }
-    }
     
-    const fallbackUser = session?.user || settings.users[0] || null;
-    if (fallbackUser && !fallbackUser.allowedTabs && settings.collaboratorTabs?.[fallbackUser.id]) {
-      return { ...fallbackUser, allowedTabs: settings.collaboratorTabs[fallbackUser.id] };
-    }
-    return fallbackUser;
-  }, [session?.user, session?.type, settings?.users, settings?.collaboratorTabs]);
+    return session?.user || settings.users[0] || null;
+  }, [session?.user, session?.type, settings?.users]);
   useAppNotifications(transactions, products, orders, sales, settings, currentUser);
 
   const currentSegment = ((session?.enabledFeatures as any)?.businessSegment || settings?.businessSegment || 'assistencia_tecnica') as BusinessSegment;
   const segmentConfig = useMemo(() => getSegmentConfig(currentSegment), [currentSegment]);
-
-  const [pendingAppUpdate, setPendingAppUpdate] = useState<UpdateCheckResult | null>(null);
-
-  useEffect(() => {
-    if (!session?.isLoggedIn) return;
-    let cancelled = false;
-    checkAvailableUpdate()
-      .then((res) => {
-        if (!cancelled && res?.hasUpdate) {
-          setPendingAppUpdate(res);
-        }
-      })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, [session?.isLoggedIn]);
 
   useEffect(() => {
     if (session?.isLoggedIn && settings?.storeName) {
@@ -318,20 +284,19 @@ const App: React.FC = () => {
 
   const userRole = currentUser?.role;
   const featuresJson = JSON.stringify(session?.enabledFeatures || {});
-  const userTabsJson = JSON.stringify(currentUser?.allowedTabs || {});
 
   const visibleNavItems = useMemo(() => {
     if (!userRole) return [];
     const enabledFeatures = session?.enabledFeatures;
     return navItems.filter(item => {
-      const roleAllowed = isTabAllowedForUser(item.id as any, userRole, currentUser?.allowedTabs, item.roles);
+      const roleAllowed = item.roles.includes(userRole);
       const isFiscalEnabled = !!(enabledFeatures?.fiscalMode || (enabledFeatures as any)?.fiscalModeEnabled);
       const featureAllowed = item.id === 'fiscal'
         ? (isFiscalEnabled && (enabledFeatures as any)?.fiscalTab !== false)
         : (!item.feature || (enabledFeatures as any)?.[item.feature] !== false);
       return roleAllowed && featureAllowed;
     });
-  }, [userRole, featuresJson, userTabsJson, navItems]);
+  }, [userRole, featuresJson, navItems]);
 
   const visibleNavIds = useMemo(() => visibleNavItems.map(i => i.id).join(','), [visibleNavItems]);
 
@@ -426,30 +391,25 @@ const App: React.FC = () => {
     catalogTenantId = safeDecodeParam(pathname.split('/loja/')[1]?.split('/')[0]?.split('?')[0]?.split('#')[0] || null);
   }
 
-  // 4. Cartão de Visita Digital da Loja e Placa de Balcão (acesso externo)
-  let businessCardTenantId: string | null = safeDecodeParam(searchParams.get('cartao') || searchParams.get('card') || searchParams.get('bio') || searchParams.get('placa_loja') || null);
+  // 4. Cartão de Visita Digital da Loja (acesso externo cliente)
+  let businessCardTenantId: string | null = safeDecodeParam(searchParams.get('cartao') || searchParams.get('card') || searchParams.get('bio') || null);
   if (pathname.startsWith('/cartao/')) {
     businessCardTenantId = safeDecodeParam(pathname.split('/cartao/')[1]?.split('/')[0]?.split('?')[0]?.split('#')[0] || null);
-  } else if (pathname.startsWith('/placa/')) {
-    businessCardTenantId = safeDecodeParam(pathname.split('/placa/')[1]?.split('/')[0]?.split('?')[0]?.split('#')[0] || null);
   } else if (pathname.startsWith('/card/')) {
     businessCardTenantId = safeDecodeParam(pathname.split('/card/')[1]?.split('/')[0]?.split('?')[0]?.split('#')[0] || null);
   } else if (pathname.startsWith('/bio/')) {
     businessCardTenantId = safeDecodeParam(pathname.split('/bio/')[1]?.split('/')[0]?.split('?')[0]?.split('#')[0] || null);
-  } else if (pathname === '/cartao' || pathname === '/placa' || pathname === '/card' || pathname === '/bio') {
+  } else if (pathname === '/cartao' || pathname === '/card' || pathname === '/bio') {
     businessCardTenantId = safeDecodeParam(searchParams.get('loja') || searchParams.get('id') || searchParams.get('tenant') || null);
   }
   if (!businessCardTenantId && hash) {
     const cleanHash = hash.replace(/^#\/?/, '');
     if (cleanHash.startsWith('cartao/')) {
       businessCardTenantId = safeDecodeParam(cleanHash.split('cartao/')[1]?.split('/')[0]?.split('?')[0] || null);
-    } else if (cleanHash.startsWith('placa/')) {
-      businessCardTenantId = safeDecodeParam(cleanHash.split('placa/')[1]?.split('/')[0]?.split('?')[0] || null);
     } else if (cleanHash.startsWith('card/')) {
       businessCardTenantId = safeDecodeParam(cleanHash.split('card/')[1]?.split('/')[0]?.split('?')[0] || null);
     }
   }
-  const isCounterCardPage = pathname.startsWith('/placa') || searchParams.get('placa') === '1' || hash.includes('placa');
 
   useEffect(() => {
     let deviceId = localStorage.getItem('device_id');
@@ -583,15 +543,13 @@ const App: React.FC = () => {
   }, []);
 
   const loadData = useCallback(async (tenantId: string) => {
+    setFirstSyncFinished(false);
     try {
       // 1. CARREGAMENTO LOCAL INSTANTÂNEO (< 50ms) - interface pronta de imediato
       const localData = await OfflineSync.getLocalData(tenantId);
       if (localData) {
         const initialSettings = { ...DEFAULT_SETTINGS, ...(localData.settings || {}) };
-        initialSettings.users = (localData.users || []).map((u: User) => ({
-          ...u,
-          allowedTabs: u.allowedTabs || initialSettings.collaboratorTabs?.[u.id]
-        }));
+        initialSettings.users = localData.users || [];
         setSettings(initialSettings);
         setOrders(localData.orders || []);
         setCustomers(localData.customers || []);
@@ -624,16 +582,14 @@ const App: React.FC = () => {
               });
             }
             
-            finalSettings.users = (cloudData.users || []).map((u: User) => ({
-              ...u,
-              allowedTabs: u.allowedTabs || finalSettings.collaboratorTabs?.[u.id]
-            }));
+            finalSettings.users = cloudData.users || [];
             setSettings(finalSettings);
             setOrders(cloudData.orders || []);
             setCustomers(cloudData.customers || []);
             setProducts(cloudData.products || []);
             setSales(cloudData.sales || []);
             setTransactions(cloudData.transactions || []);
+            try { localStorage.setItem('lc_first_sync_done_' + tenantId, '1'); } catch (_) {}
             return;
           } else {
             setIsCloudConnected(false);
@@ -651,6 +607,7 @@ const App: React.FC = () => {
     } finally {
       // Garante que a interface nunca fique eternamente travada em "Validando Sistema..."
       setSettings(prev => prev || { ...DEFAULT_SETTINGS });
+      setFirstSyncFinished(true);
     }
   }, []);
 
@@ -659,6 +616,28 @@ const App: React.FC = () => {
       loadData(session.tenantId);
     }
   }, [session?.isLoggedIn, session?.tenantId, loadData]);
+
+  // Primeira abertura neste aparelho: espera a nuvem antes de mostrar as telas (evita o "padrão limpo")
+  // Link público definido pelo super admin para esta loja (vale para links de OS, cartão e catálogo)
+  useEffect(() => {
+    if (!session?.isLoggedIn || !session.tenantId || !navigator.onLine) return;
+    OnlineDB.getTenantPublicUrl(session.tenantId).then((url) => {
+      if (url) setSettings(prev => ({ ...prev, customDomain: url }));
+    });
+  }, [session?.isLoggedIn, session?.tenantId]);
+
+  const firstSyncPending = !!(
+    session?.isLoggedIn && session.tenantId &&
+    session.type !== 'super' && session.type !== 'reseller' &&
+    !firstSyncFinished &&
+    typeof navigator !== 'undefined' && navigator.onLine &&
+    (() => { try { return localStorage.getItem('lc_first_sync_done_' + session.tenantId) !== '1'; } catch (_) { return false; } })()
+  );
+  useEffect(() => {
+    if (!firstSyncPending) return;
+    const t = setTimeout(() => setFirstSyncFinished(true), 25000);
+    return () => clearTimeout(t);
+  }, [firstSyncPending]);
 
   // Real-time listener for data updates + instant hardware test broadcast sync
   useEffect(() => {
@@ -864,24 +843,6 @@ const App: React.FC = () => {
         'postgres_changes',
         { event: '*', schema: 'public', table: 'tenants', filter: `id=eq.${tenantId}` },
         () => debouncedLoad(500)
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'employees', filter: `tenant_id=eq.${tenantId}` },
-        () => {
-          debounceTableSync('employees_users', async () => {
-            const freshUsers = await OnlineDB.fetchUsers(tenantId);
-            if (Array.isArray(freshUsers) && freshUsers.length > 0) {
-              setSettings(prev => ({
-                ...prev,
-                users: freshUsers.map((u: User) => ({
-                  ...u,
-                  allowedTabs: u.allowedTabs || prev.collaboratorTabs?.[u.id]
-                }))
-              }));
-            }
-          }, 300);
-        }
       )
       .on(
         'postgres_changes',
@@ -1108,13 +1069,11 @@ const App: React.FC = () => {
             printerSize: result.tenant?.printerSize
           };
 
-          const finalUser: User = { 
-            id: (result.tenant as any)?.userId || result.tenant?.id || 'temp', 
+          const finalUser = { 
+            id: result.tenant?.id || 'temp', 
             name: result.tenant?.name || result.tenant?.username || 'Administrador', 
-            username: loginForm.username.trim().toLowerCase(),
             role: result.type as any, 
-            photo: null,
-            allowedTabs: (result.tenant as any)?.allowedTabs
+            photo: null 
           };
 
           localStorage.setItem('session_pro', JSON.stringify(newSession));
@@ -1573,27 +1532,13 @@ const App: React.FC = () => {
   const handleSwitchProfile = (user: User) => {
     if (session) {
       const newType = user.role;
-      const resolvedUser: User = {
-        ...user,
-        allowedTabs: user.allowedTabs || settings?.collaboratorTabs?.[user.id]
-      };
-      const newSession = { ...session, user: resolvedUser, type: newType };
+      const newSession = { ...session, user, type: newType };
       setSession(newSession);
-      localStorage.setItem('currentUser_pro', JSON.stringify(resolvedUser));
+      localStorage.setItem('currentUser_pro', JSON.stringify(user));
       localStorage.setItem('session_pro', JSON.stringify({ ...newSession, user: undefined })); // Persist session type
-      const enabledFeatures = session?.enabledFeatures;
-      const isFiscalEnabled = !!(enabledFeatures?.fiscalMode || (enabledFeatures as any)?.fiscalModeEnabled);
-      const allowedTabs = navItems
-        .filter(item => {
-          const roleAllowed = isTabAllowedForUser(item.id as any, newType, resolvedUser.allowedTabs, item.roles);
-          const featureAllowed = item.id === 'fiscal'
-            ? (isFiscalEnabled && (enabledFeatures as any)?.fiscalTab !== false)
-            : (!item.feature || (enabledFeatures as any)?.[item.feature] !== false);
-          return roleAllowed && featureAllowed;
-        })
-        .map(i => i.id);
+      const allowedTabs = navItems.filter(item => item.roles.includes(newType)).map(i => i.id);
       if (!allowedTabs.includes(activeTab)) {
-        setActiveTab((allowedTabs[0] as Tab) || 'vendas');
+        setActiveTab('vendas');
       }
     }
   };
@@ -1610,11 +1555,21 @@ const App: React.FC = () => {
 
   // Cartão de Visita Digital da Loja (acesso externo cliente com Google Maps, Instagram, Pix, etc.)
   if (businessCardTenantId) {
-    return <StoreBusinessCardPage tenantIdOrSlug={businessCardTenantId} initialCounterCardMode={isCounterCardPage} />;
+    return <StoreBusinessCardPage tenantIdOrSlug={businessCardTenantId} />;
   }
 
   if (catalogTenantId || catalogSlug) {
     return <CustomerCatalog tenantId={catalogTenantId} catalogSlug={catalogSlug} deferredPrompt={deferredPrompt} />;
+  }
+
+  if (firstSyncPending) {
+    return (
+      <div className="min-h-screen bg-white flex flex-col items-center justify-center gap-4 p-6 text-center">
+        <Loader2 className="animate-spin text-blue-500" size={36} />
+        <p className="text-[11px] font-black text-slate-600 uppercase tracking-widest">Carregando dados da sua loja...</p>
+        <p className="text-[10px] text-slate-400 font-medium">Isso acontece só na primeira abertura neste aparelho.</p>
+      </div>
+    );
   }
 
   if (isInitializing) {
@@ -1628,437 +1583,108 @@ const App: React.FC = () => {
 
   if (!session?.isLoggedIn) {
     return (
-      <div className="min-h-screen bg-white flex flex-col font-sans">
-        <div className="flex flex-1 min-h-screen">
-        {/* LADO ESQUERDO - LANDING PAGE DE VENDAS (Desktop) */}
-        <div className="hidden lg:flex w-1/2 bg-slate-950 relative overflow-hidden flex-col justify-between p-10 xl:p-12 text-white">
-          {/* Imagem de Fundo com Overlay Gradiente Profissional */}
-          <div className="absolute inset-0 z-0">
-            <img 
-              src="https://images.unsplash.com/photo-1581092160607-ee22621dd758?auto=format&fit=crop&w=1920&q=80" 
-              className="w-full h-full object-cover opacity-20 mix-blend-luminosity scale-105 transform hover:scale-100 transition-transform duration-1000"
-              alt="Assistência Técnica e Lojas Varejistas"
-              referrerPolicy="no-referrer"
-            />
-            <div className="absolute inset-0 bg-gradient-to-tr from-slate-950 via-slate-900/95 to-blue-950/80"></div>
-            <div className="absolute -top-40 -left-40 w-96 h-96 bg-blue-600/20 rounded-full blur-3xl pointer-events-none"></div>
-            <div className="absolute -bottom-40 -right-40 w-96 h-96 bg-indigo-600/20 rounded-full blur-3xl pointer-events-none"></div>
+      <div className="min-h-screen bg-gradient-to-b from-slate-50 via-white to-blue-50/40 flex items-center justify-center p-5 font-sans">
+        <div className="w-full max-w-sm animate-in fade-in slide-in-from-bottom-4 duration-500">
+          {/* Marca */}
+          <div className="text-center mb-8">
+            <div className="w-16 h-16 mx-auto bg-gradient-to-tr from-blue-600 to-indigo-600 rounded-3xl flex items-center justify-center shadow-xl shadow-blue-500/30 mb-4">
+              <Smartphone className="text-white" size={28} />
+            </div>
+            <h1 className="text-2xl font-black text-slate-900 tracking-tight">Lojas Cloud</h1>
+            <p className="text-xs text-slate-500 font-medium mt-1">Entre com seu usuário e senha</p>
           </div>
 
-
-
-          {/* Conteúdo Principal & Proposta de Valor */}
-          <div className="relative z-10 my-4 animate-in slide-in-from-left-10 duration-700">
-            <div className="flex items-center gap-3 mb-4">
-              <div className="w-12 h-12 bg-gradient-to-tr from-blue-600 to-indigo-600 rounded-2xl flex items-center justify-center shadow-xl shadow-blue-500/30 border border-blue-400/30">
-                <Smartphone className="text-white" size={24} />
-              </div>
-              <div>
-                <span className="font-black text-2xl tracking-tighter uppercase block bg-gradient-to-r from-white via-slate-100 to-blue-200 bg-clip-text text-transparent">Lojas Cloud</span>
-                <span className="text-[9px] font-bold text-blue-400 uppercase tracking-widest">O Sistema Nº1 para Assistências & Varejo</span>
-              </div>
-            </div>
-            
-            <h1 className="text-3xl xl:text-4xl font-black tracking-tight leading-tight mb-3">
-              Revolucione sua loja com <br/>
-              <span className="bg-gradient-to-r from-blue-400 via-indigo-300 to-cyan-400 bg-clip-text text-transparent">tecnologia de ponta na nuvem.</span>
-            </h1>
-            <p className="text-slate-300 text-xs xl:text-sm max-w-lg leading-relaxed font-medium">
-              Conheça nossos diferenciais exclusivos projetados para disparar suas vendas e blindar seu negócio.
-            </p>
-          </div>
-
-          {/* Grid de Diferenciais Exclusivos */}
-          <div className="relative z-10 grid grid-cols-2 gap-2.5 my-2">
-            <div className="bg-white/[0.07] backdrop-blur-xl p-3 rounded-2xl border border-white/10 hover:bg-white/[0.12] transition-all group">
-              <div className="w-7 h-7 bg-blue-500/20 rounded-lg flex items-center justify-center mb-1.5 text-blue-400 font-bold">
-                📸
-              </div>
-              <h3 className="font-black text-[11px] uppercase tracking-wider text-white mb-0.5">O.S. com Fotos</h3>
-              <p className="text-[8.5px] text-slate-400 leading-tight">Registro fotográfico de entrada e saída do celular.</p>
-            </div>
-
-            <div className="bg-white/[0.07] backdrop-blur-xl p-3 rounded-2xl border border-white/10 hover:bg-white/[0.12] transition-all group">
-              <div className="w-7 h-7 bg-emerald-500/20 rounded-lg flex items-center justify-center mb-1.5 text-emerald-400 font-bold">
-                🔗
-              </div>
-              <h3 className="font-black text-[11px] uppercase tracking-wider text-white mb-0.5">Link para Cliente</h3>
-              <p className="text-[8.5px] text-slate-400 leading-tight">Acompanhamento de O.S. em tempo real pelo cliente.</p>
-            </div>
-
-            <div className="bg-white/[0.07] backdrop-blur-xl p-3 rounded-2xl border border-white/10 hover:bg-white/[0.12] transition-all group">
-              <div className="w-7 h-7 bg-purple-500/20 rounded-lg flex items-center justify-center mb-1.5 text-purple-400 font-bold">
-                🛠️
-              </div>
-              <h3 className="font-black text-[11px] uppercase tracking-wider text-white mb-0.5">Bancada ADB & Vírus</h3>
-              <p className="text-[8.5px] text-slate-400 leading-tight">Ferramentas avançadas para remoção de vírus Android.</p>
-            </div>
-
-            <div className="bg-white/[0.07] backdrop-blur-xl p-3 rounded-2xl border border-white/10 hover:bg-white/[0.12] transition-all group">
-              <div className="w-7 h-7 bg-orange-500/20 rounded-lg flex items-center justify-center mb-1.5 text-orange-400 font-bold">
-                💻
-              </div>
-              <h3 className="font-black text-[11px] uppercase tracking-wider text-white mb-0.5">App para PC & Offline</h3>
-              <p className="text-[8.5px] text-slate-400 leading-tight">Aplicativo próprio para PC e acesso online/offline.</p>
-            </div>
-          </div>
-
-          {/* Rodapé da Landing */}
-          <div className="relative z-10 flex items-center justify-between text-[10px] text-slate-400 font-bold uppercase tracking-widest pt-4 border-t border-white/10">
-            <div className="flex items-center gap-2">
-              <span>© {new Date().getFullYear()} Lojas Cloud</span>
-              <span className="text-blue-400">• +1.250 Lojas</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <div className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></div>
-              <span className="text-emerald-400">Servidores Online</span>
-            </div>
-          </div>
-        </div>
-
-        {/* LADO DIREITO - FORMULÁRIO (Login/Registro) */}
-        <div className="w-full lg:w-1/2 flex flex-col justify-center p-6 lg:p-16 bg-gradient-to-b from-slate-50/50 via-white to-white relative min-h-screen overflow-y-auto">
-          {/* Background Pattern (Mobile) */}
-          <div className="absolute inset-0 lg:hidden z-0 opacity-5 pointer-events-none">
-             <div className="absolute inset-0 bg-[radial-gradient(#2563eb_1px,transparent_1px)] [background-size:16px_16px]"></div>
-          </div>
-
-          <div className="w-full max-w-md mx-auto space-y-6 lg:space-y-8 animate-in slide-in-from-right-10 duration-700 relative z-10 py-6 lg:py-0">
-            {/* Cabeçalho Mobile */}
-            <div className="lg:hidden text-center mb-6">
-              <div className="w-14 h-14 bg-gradient-to-tr from-blue-600 to-indigo-600 rounded-3xl flex items-center justify-center mx-auto shadow-2xl shadow-blue-500/30 mb-3 rotate-3">
-                <Smartphone className="text-white" size={26} />
-              </div>
-              <p className="text-3xl font-black text-slate-900 tracking-tighter uppercase bg-gradient-to-r from-blue-600 to-indigo-600 bg-clip-text text-transparent">Lojas Cloud</p>
-              <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-1">PDV, Estoque e Ordem de Serviço na Nuvem</p>
-            </div>
-
-            {/* Título do Formulário */}
-            <div className="space-y-2 text-center lg:text-left bg-white p-6 lg:p-0 rounded-3xl lg:rounded-none shadow-sm lg:shadow-none border lg:border-none border-slate-100">
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-blue-50 text-blue-700 rounded-full text-[9px] font-black uppercase tracking-widest mb-1">
-                <Sparkles size={12} className="text-blue-600" />
-                <span>Painel de Acesso Seguro</span>
-              </div>
-              <h2 className="text-2xl lg:text-4xl font-black text-slate-900 tracking-tight">
-                {isRegisterMode ? 'Crie sua conta grátis' : 'Bem-vindo de volta'}
-              </h2>
-              <p className="text-xs lg:text-sm text-slate-500 font-medium">
-                {isRegisterMode ? 'Comece seus 7 dias de teste agora mesmo sem compromisso.' : 'Entre com suas credenciais para gerenciar sua loja.'}
-              </p>
-              {!isRegisterMode && (
-                <div className="inline-flex items-center gap-2 px-3 py-2 bg-blue-50/80 text-blue-800 rounded-2xl text-[10px] font-bold border border-blue-200/80 mt-2 shadow-2xs">
-                  <ShieldCheck size={15} className="text-blue-600 shrink-0" />
-                  <span>Acesso unificado: Lojistas, Colaboradores e Revendedores</span>
-                </div>
-              )}
-            </div>
-
-            {/* Formulários */}
-            {isRegisterMode ? (
-              <form onSubmit={handleRegister} className="space-y-3 lg:space-y-4">
-                {/* Seleção Inteligente do Nicho / Tipo de Loja */}
-                <SegmentSelector
-                  selectedSegment={registerForm.businessSegment}
-                  onSelectSegment={(seg) => setRegisterForm({ ...registerForm, businessSegment: seg })}
-                  variant="grid"
-                  showDisabledNotice={true}
-                />
-
-                <div className="space-y-1">
-                  <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest ml-1">Nome da Loja / Empresa</label>
-                  <div className="relative group">
-                    <Store className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300 group-focus-within:text-blue-500 transition-colors" size={16} />
-                    <input 
-                      type="text" 
-                      value={registerForm.storeName} 
-                      onChange={e => setRegisterForm({...registerForm, storeName: e.target.value})} 
-                      className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-10 pr-4 py-3 font-bold text-slate-900 outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 transition-all text-xs placeholder:text-slate-300" 
-                      placeholder={
-                        registerForm.businessSegment === 'lojas_varejistas' ? 'Ex: Loja Central Varejo & Variedades' :
-                        'Ex: Tech Cell Assistência Técnica'
-                      } 
-                    />
-                  </div>
-                </div>
-                
-                <div className="space-y-1">
-                  <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest ml-1">Usuário Administrador</label>
-                  <div className="relative group">
-                    <Users className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300 group-focus-within:text-blue-500 transition-colors" size={16} />
-                    <input 
-                      type="text" 
-                      value={registerForm.username} 
-                      onChange={e => setRegisterForm({...registerForm, username: e.target.value.toLowerCase()})} 
-                      className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-10 pr-4 py-3 font-bold text-slate-900 outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 transition-all text-xs placeholder:text-slate-300" 
-                      placeholder="seu.usuario" 
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest ml-1">Senha</label>
-                  <div className="relative group">
-                    <KeyRound className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300 group-focus-within:text-blue-500 transition-colors" size={16} />
-                    <input 
-                      type="password" 
-                      value={registerForm.password} 
-                      onChange={e => setRegisterForm({...registerForm, password: e.target.value})} 
-                      className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-10 pr-4 py-3 font-bold text-slate-900 outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 transition-all text-xs placeholder:text-slate-300" 
-                      placeholder="••••••" 
-                    />
-                  </div>
-                </div>
-
-                {loginError && (
-                  <div className="flex items-center gap-3 text-red-500 bg-red-50 p-3 rounded-xl border border-red-100 animate-in slide-in-from-top-2">
-                    <div className="w-6 h-6 bg-red-100 rounded-full flex items-center justify-center shrink-0">
-                      <ShieldCheck size={14} />
-                    </div>
-                    <p className="text-[9px] font-black uppercase tracking-tight leading-tight">{loginError}</p>
-                  </div>
-                )}
-
-                <button 
-                  type="submit" 
-                  disabled={isRegistering} 
-                  className="w-full bg-blue-600 hover:bg-blue-700 text-white py-3.5 rounded-xl font-black uppercase text-[10px] tracking-widest shadow-xl shadow-blue-600/20 active:scale-95 transition-all mt-4 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 group"
-                >
-                  {isRegistering ? <Loader2 className="animate-spin" size={16} /> : (
-                    <>
-                      <span>Criar Minha Loja</span>
-                      <ArrowRight size={14} className="group-hover:translate-x-1 transition-transform" />
-                    </>
-                  )}
-                </button>
-
-                <div className="relative py-2">
-                  <div className="absolute inset-0 flex items-center"><div className="w-full border-t border-slate-100"></div></div>
-                  <div className="relative flex justify-center"><span className="bg-white px-4 text-[9px] font-black text-slate-300 uppercase tracking-widest">Ou</span></div>
-                </div>
-
-                <button 
-                  type="button" 
-                  onClick={() => { setIsRegisterMode(false); setLoginError(null); }} 
-                  className="w-full bg-slate-50 hover:bg-slate-100 text-slate-600 py-3 rounded-xl font-black uppercase text-[9px] tracking-widest transition-all border border-slate-100"
-                >
-                  Já tenho uma conta
-                </button>
-              </form>
-            ) : (
-              <form onSubmit={handleLogin} className="space-y-3 lg:space-y-5">
-                {!isOnline && (
-                  <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-800 animate-in fade-in space-y-2">
-                    <div className="flex items-center gap-2">
-                      <WifiOff size={16} className="text-amber-600 shrink-0" />
-                      <div className="text-[10px] font-bold leading-tight">
-                        <p className="uppercase tracking-wider font-black text-amber-700">Modo Offline Ativo</p>
-                        <p className="text-amber-600 font-normal mt-0.5">Você pode entrar normalmente com uma conta já autenticada neste aparelho.</p>
-                      </div>
-                    </div>
-                    {availableOfflineUsers.length > 0 ? (
-                      <div className="pt-1 border-t border-amber-500/20">
-                        <p className="text-[9px] font-black uppercase text-amber-700 tracking-wider">Contas salvas neste dispositivo:</p>
-                        <div className="flex flex-wrap gap-1.5 mt-1.5">
-                          {availableOfflineUsers.map(u => (
-                            <button
-                              key={u.username}
-                              type="button"
-                              onClick={() => setLoginForm(prev => ({ ...prev, username: u.username }))}
-                              className="px-2.5 py-1 bg-amber-100/80 hover:bg-amber-200 text-amber-900 rounded-lg text-[10px] font-bold border border-amber-300 transition-all flex items-center gap-1 active:scale-95"
-                              title="Clique para preencher o usuário"
-                            >
-                              <span>{u.name || u.username}</span>
-                              <span className="text-[8px] opacity-60 font-mono">({u.username})</span>
-                            </button>
-                          ))}
+          {/* Cartão do login */}
+          <div className="bg-white rounded-3xl shadow-2xl shadow-slate-300/40 border border-slate-100 p-6 sm:p-7">
+                <form onSubmit={handleLogin} className="space-y-3 lg:space-y-5">
+                  {!isOnline && (
+                    <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-800 animate-in fade-in space-y-2">
+                      <div className="flex items-center gap-2">
+                        <WifiOff size={16} className="text-amber-600 shrink-0" />
+                        <div className="text-[10px] font-bold leading-tight">
+                          <p className="uppercase tracking-wider font-black text-amber-700">Modo Offline Ativo</p>
+                          <p className="text-amber-600 font-normal mt-0.5">Você pode entrar normalmente com uma conta já autenticada neste aparelho.</p>
                         </div>
                       </div>
-                    ) : (
-                      <div className="pt-1 border-t border-amber-500/20 text-[9px] text-amber-700 leading-normal">
-                        Nenhuma conta foi autenticada previamente neste navegador. Conecte-se à internet uma vez para sincronizar as credenciais locais.
-                      </div>
-                    )}
-                  </div>
-                )}
-                <div className="space-y-1">
-                  <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest ml-1">Usuário / Login</label>
-                  <div className="relative group">
-                    <Users className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300 group-focus-within:text-blue-500 transition-colors" size={16} />
-                    <input 
-                      type="text" 
-                      autoFocus 
-                      value={loginForm.username} 
-                      onChange={e => setLoginForm({...loginForm, username: e.target.value.toLowerCase()})} 
-                      className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-10 pr-4 py-3 font-bold text-slate-900 outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 transition-all text-xs placeholder:text-slate-300" 
-                      placeholder="seu.usuario" 
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Senha</label>
-                  <div className="relative group">
-                    <KeyRound className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300 group-focus-within:text-blue-500 transition-colors" size={16} />
-                    <input 
-                      type="password" 
-                      value={loginForm.password} 
-                      onChange={e => setLoginForm({...loginForm, password: e.target.value})} 
-                      className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-10 pr-4 py-3 font-bold text-slate-900 outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 transition-all text-xs placeholder:text-slate-300" 
-                      placeholder="••••••" 
-                    />
-                  </div>
-                </div>
-
-                {loginError && (
-                  <div className={`flex items-center gap-3 ${loginError.includes('sucesso') ? 'text-emerald-600 bg-emerald-50 border-emerald-100' : 'text-red-500 bg-red-50 border-red-100'} p-3 rounded-xl border animate-in slide-in-from-top-2`}>
-                    <div className={`w-6 h-6 ${loginError.includes('sucesso') ? 'bg-emerald-100' : 'bg-red-100'} rounded-full flex items-center justify-center shrink-0`}>
-                      <ShieldCheck size={14} />
+                      {availableOfflineUsers.length > 0 ? (
+                        <div className="pt-1 border-t border-amber-500/20">
+                          <p className="text-[9px] font-black uppercase text-amber-700 tracking-wider">Contas salvas neste dispositivo:</p>
+                          <div className="flex flex-wrap gap-1.5 mt-1.5">
+                            {availableOfflineUsers.map(u => (
+                              <button
+                                key={u.username}
+                                type="button"
+                                onClick={() => setLoginForm(prev => ({ ...prev, username: u.username }))}
+                                className="px-2.5 py-1 bg-amber-100/80 hover:bg-amber-200 text-amber-900 rounded-lg text-[10px] font-bold border border-amber-300 transition-all flex items-center gap-1 active:scale-95"
+                                title="Clique para preencher o usuário"
+                              >
+                                <span>{u.name || u.username}</span>
+                                <span className="text-[8px] opacity-60 font-mono">({u.username})</span>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="pt-1 border-t border-amber-500/20 text-[9px] text-amber-700 leading-normal">
+                          Nenhuma conta foi autenticada previamente neste navegador. Conecte-se à internet uma vez para sincronizar as credenciais locais.
+                        </div>
+                      )}
                     </div>
-                    <p className="text-[9px] font-black uppercase tracking-tight leading-tight">{loginError}</p>
-                  </div>
-                )}
-
-                <button 
-                  type="submit" 
-                  disabled={isLoggingIn} 
-                  className="w-full bg-blue-600 hover:bg-blue-700 text-white py-3.5 rounded-xl font-black uppercase text-[10px] tracking-widest shadow-xl shadow-blue-600/20 active:scale-95 transition-all mt-4 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 group cursor-pointer"
-                >
-                  {isLoggingIn ? <Loader2 className="animate-spin" size={16} /> : (
-                    <>
-                      <span>Acessar Sistema</span>
-                      <ArrowRight size={14} className="group-hover:translate-x-1 transition-transform" />
-                    </>
                   )}
-                </button>
+                  <div className="space-y-1">
+                    <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest ml-1">Usuário / Login</label>
+                    <div className="relative group">
+                      <Users className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300 group-focus-within:text-blue-500 transition-colors" size={16} />
+                      <input 
+                        type="text" 
+                        autoFocus 
+                        value={loginForm.username} 
+                        onChange={e => setLoginForm({...loginForm, username: e.target.value.toLowerCase()})} 
+                        className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-10 pr-4 py-3 font-bold text-slate-900 outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 transition-all text-xs placeholder:text-slate-300" 
+                        placeholder="seu.usuario" 
+                      />
+                    </div>
+                  </div>
 
-                <div className="relative py-2">
-                  <div className="absolute inset-0 flex items-center"><div className="w-full border-t border-slate-100"></div></div>
-                  <div className="relative flex justify-center"><span className="bg-white px-4 text-[9px] font-black text-slate-300 uppercase tracking-widest">Ou</span></div>
-                </div>
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Senha</label>
+                    <div className="relative group">
+                      <KeyRound className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300 group-focus-within:text-blue-500 transition-colors" size={16} />
+                      <input 
+                        type="password" 
+                        value={loginForm.password} 
+                        onChange={e => setLoginForm({...loginForm, password: e.target.value})} 
+                        className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-10 pr-4 py-3 font-bold text-slate-900 outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 transition-all text-xs placeholder:text-slate-300" 
+                        placeholder="••••••" 
+                      />
+                    </div>
+                  </div>
 
-                <button 
-                  type="button" 
-                  onClick={() => { setIsRegisterMode(true); setLoginError(null); }} 
-                  className="w-full bg-slate-50 hover:bg-slate-100 text-slate-600 py-3 rounded-xl font-black uppercase text-[9px] tracking-widest transition-all border border-slate-100 cursor-pointer"
-                >
-                  Criar nova loja grátis
-                </button>
-              </form>
-            )}
+                  {loginError && (
+                    <div className={`flex items-center gap-3 ${loginError.includes('sucesso') ? 'text-emerald-600 bg-emerald-50 border-emerald-100' : 'text-red-500 bg-red-50 border-red-100'} p-3 rounded-xl border animate-in slide-in-from-top-2`}>
+                      <div className={`w-6 h-6 ${loginError.includes('sucesso') ? 'bg-emerald-100' : 'bg-red-100'} rounded-full flex items-center justify-center shrink-0`}>
+                        <ShieldCheck size={14} />
+                      </div>
+                      <p className="text-[9px] font-black uppercase tracking-tight leading-tight">{loginError}</p>
+                    </div>
+                  )}
+
+                  <button 
+                    type="submit" 
+                    disabled={isLoggingIn} 
+                    className="w-full bg-blue-600 hover:bg-blue-700 text-white py-3.5 rounded-xl font-black uppercase text-[10px] tracking-widest shadow-xl shadow-blue-600/20 active:scale-95 transition-all mt-4 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 group cursor-pointer"
+                  >
+                    {isLoggingIn ? <Loader2 className="animate-spin" size={16} /> : (
+                      <>
+                        <span>Acessar Sistema</span>
+                        <ArrowRight size={14} className="group-hover:translate-x-1 transition-transform" />
+                      </>
+                    )}
+                  </button>
+
+                </form>
           </div>
         </div>
-        </div>
-
-        {/* SEÇÃO INSTITUCIONAL & SEO PARA BUSCADORES (Google / Bing / Mobile-First) */}
-        <main id="solucoes-lojas-cloud" className="bg-slate-50 border-t border-slate-200/80 text-slate-800">
-          <section className="max-w-6xl mx-auto px-5 sm:px-8 py-12 sm:py-16 space-y-10">
-            <div className="text-center max-w-2xl mx-auto space-y-3">
-              <span className="inline-block px-3 py-1 bg-blue-100 text-blue-700 rounded-full text-[10px] font-black uppercase tracking-widest">
-                Sistema de Gestão Comercial na Nuvem
-              </span>
-              <h2 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-                Tudo o que sua Assistência Técnica ou Loja Varejista precisa para vender mais
-              </h2>
-              <p className="text-sm text-slate-600 leading-relaxed">
-                O <strong>Lojas Cloud</strong> reúne Ordem de Serviço (O.S.), Frente de Caixa (PDV), controle de estoque, fluxo de caixa financeiro e emissão fiscal de NFC-e e NF-e em uma plataforma rápida e fácil de usar.
-              </p>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
-              <article className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-2.5">
-                <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
-                  <Wrench size={20} />
-                </div>
-                <h3 className="font-black text-sm text-slate-900 uppercase tracking-tight">Sistema para Assistência Técnica</h3>
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  Abra Ordens de Serviço (O.S.) completas para celulares, computadores e eletrônicos com check-list, fotos, garantia de peças e acompanhamento online via QR Code.
-                </p>
-              </article>
-
-              <article className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-2.5">
-                <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
-                  <ShoppingCart size={20} />
-                </div>
-                <h3 className="font-black text-sm text-slate-900 uppercase tracking-tight">PDV para Lojas Varejistas</h3>
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  Frente de caixa ágil compatível com leitor de código de barras e impressora térmica. Controle vendas, estoque, clientes, crediário e catálogo digital pelo WhatsApp.
-                </p>
-              </article>
-
-              <article className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-2.5">
-                <div className="w-10 h-10 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center">
-                  <FileText size={20} />
-                </div>
-                <h3 className="font-black text-sm text-slate-900 uppercase tracking-tight">Emissor Fiscal NFC-e & NF-e</h3>
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  Emita cupom fiscal eletrônico (NFC-e), nota fiscal de produto (NF-e) e nota de serviço (NFS-e) com certificado digital A1 e relatórios contábeis organizados.
-                </p>
-              </article>
-
-              <article className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-2.5">
-                <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
-                  <TrendingUp size={20} />
-                </div>
-                <h3 className="font-black text-sm text-slate-900 uppercase tracking-tight">Financeiro & Acesso Mobile</h3>
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  Acompanhe lucro real, despesas, entradas e comissões da equipe em tempo real no computador, notebook, tablet ou celular — inclusive com suporte offline.
-                </p>
-              </article>
-            </div>
-
-            {/* Perguntas Frequentes (alinhado com JSON-LD FAQPage) */}
-            <div id="perguntas-frequentes" className="bg-white rounded-3xl border border-slate-200/80 p-6 sm:p-8 space-y-6">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-5">
-                <div>
-                  <h2 className="text-lg sm:text-xl font-black text-slate-900 tracking-tight">Perguntas Frequentes</h2>
-                  <p className="text-xs text-slate-500 mt-0.5">Tire suas dúvidas sobre o sistema Lojas Cloud</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsRegisterMode(true);
-                    setLoginError(null);
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                  }}
-                  className="px-5 py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-black uppercase text-[10px] tracking-widest shadow-lg shadow-blue-600/20 transition-all active:scale-95 cursor-pointer shrink-0"
-                >
-                  Testar Grátis por 7 Dias
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-5 text-left">
-                <div className="space-y-1.5">
-                  <h3 className="font-bold text-xs sm:text-sm text-slate-900">O Lojas Cloud funciona para Assistência Técnica e Lojas Varejistas?</h3>
-                  <p className="text-xs text-slate-600 leading-relaxed">
-                    Sim. Ao criar sua conta, você seleciona Assistência Técnica (O.S., bancada, peças e garantias) ou Lojas Varejistas (PDV rápido, estoque, clientes, financeiro e fiscal).
-                  </p>
-                </div>
-                <div className="space-y-1.5">
-                  <h3 className="font-bold text-xs sm:text-sm text-slate-900">Preciso instalar algum programa pesado no computador?</h3>
-                  <p className="text-xs text-slate-600 leading-relaxed">
-                    Não. O sistema roda 100% na nuvem direto pelo navegador no PC, notebook, tablet ou celular e pode ser instalado como aplicativo com funcionamento offline.
-                  </p>
-                </div>
-                <div className="space-y-1.5">
-                  <h3 className="font-bold text-xs sm:text-sm text-slate-900">O sistema emite Nota Fiscal (NFC-e / NF-e) e Ordem de Serviço?</h3>
-                  <p className="text-xs text-slate-600 leading-relaxed">
-                    Sim. Inclui módulo fiscal completo para NFC-e, NF-e e NFS-e, além de impressão de Ordem de Serviço e cupons em impressora térmica ou A4.
-                  </p>
-                </div>
-                <div className="space-y-1.5">
-                  <h3 className="font-bold text-xs sm:text-sm text-slate-900">Posso testar o sistema gratuitamente antes de assinar?</h3>
-                  <p className="text-xs text-slate-600 leading-relaxed">
-                    Sim. Crie sua loja gratuitamente em segundos e utilize por 7 dias grátis com acesso completo para testar no dia a dia da sua empresa.
-                  </p>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          <footer className="border-t border-slate-200/80 py-6 px-5 text-center text-[11px] font-semibold text-slate-500">
-            © {new Date().getFullYear()} Lojas Cloud — Sistema PDV, Controle de Estoque e Ordem de Serviço Online para Assistência Técnica e Lojas Varejistas.
-          </footer>
-        </main>
       </div>
     );
   }
@@ -2111,45 +1737,60 @@ const App: React.FC = () => {
     );
   }
 
+  // Menu lateral (celular): arrastar da borda esquerda para abrir e arrastar para a esquerda para fechar,
+  // com o menu acompanhando o dedo.
+  const sidebarWidthPx = () => Math.min(window.innerWidth * 0.78, 260);
+  const EDGE_ZONE_PX = 64;
+
   const handleTouchStart = (e: React.TouchEvent) => {
-    const touch = e.touches[0];
-    // Permitir início do gesto até 180px da borda esquerda para contornar o gesto nativo de 'voltar' da borda infinita
-    if (touch.clientX < 180) {
-      setTouchStartX(touch.clientX);
-      setTouchStartY(touch.clientY);
+    if (window.innerWidth >= 768) return;
+    const t = e.touches[0];
+    const width = sidebarWidthPx();
+    if (!isSidebarOpen && t.clientX <= EDGE_ZONE_PX) {
+      sidebarGesture.current = { mode: 'open', startX: t.clientX, startY: t.clientY, width, locked: false, last: 0 };
+    } else if (isSidebarOpen) {
+      sidebarGesture.current = { mode: 'close', startX: t.clientX, startY: t.clientY, width, locked: false, last: width };
     } else {
-      setTouchStartX(null);
-      setTouchStartY(null);
+      sidebarGesture.current = null;
     }
   };
 
   const handleTouchMove = (e: React.TouchEvent) => {
-    if (touchStartX === null || touchStartY === null) return;
-    const touch = e.touches[0];
-    const diffX = touch.clientX - touchStartX;
-    const diffY = Math.abs(touch.clientY - touchStartY);
-    
-    // Se arrastou para a direita mais de 35px e o movimento é predominantemente horizontal
-    if (diffX > 35 && diffX > diffY * 0.8) {
-      setIsSidebarOpen(true);
-      setTouchStartX(null);
-      setTouchStartY(null);
+    const g = sidebarGesture.current;
+    if (!g) return;
+    const t = e.touches[0];
+    const dx = t.clientX - g.startX;
+    const dy = t.clientY - g.startY;
+    if (!g.locked) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      // movimento mais vertical = rolagem da página, não é gesto do menu
+      if (Math.abs(dy) > Math.abs(dx)) { sidebarGesture.current = null; setSidebarDrag(null); return; }
+      g.locked = true;
     }
+    const raw = g.mode === 'open' ? dx : g.width + dx;
+    const offset = Math.max(0, Math.min(g.width, raw));
+    g.last = offset;
+    setSidebarDrag(offset);
   };
 
   const handleTouchEnd = () => {
-    setTouchStartX(null);
-    setTouchStartY(null);
+    const g = sidebarGesture.current;
+    sidebarGesture.current = null;
+    if (g && g.locked) {
+      if (g.mode === 'open') setIsSidebarOpen(g.last > g.width * 0.35);
+      else setIsSidebarOpen(g.last > g.width * 0.65);
+    }
+    setSidebarDrag(null);
   };
 
   return (
     <div 
-      className="min-h-[calc(100dvh-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))] bg-slate-50 font-sans flex flex-col md:flex-row"
+      className="min-h-screen bg-slate-50 font-sans flex flex-col md:flex-row"
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
     >
-      <aside className={`${isFullscreen ? 'hidden' : 'hidden md:flex'} flex-col ${isSidebarCollapsed ? 'w-0 p-0 border-none opacity-0 pointer-events-none overflow-hidden' : 'w-72 p-6 opacity-100 overflow-y-auto'} bg-slate-900 text-white h-[calc(100dvh-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))] sticky top-0 transition-all duration-300 ease-in-out hide-scrollbar [&::-webkit-scrollbar]:hidden`}>
+      <aside className={`${isFullscreen ? 'hidden' : 'hidden md:flex'} flex-col ${isSidebarCollapsed ? 'w-0 p-0 border-none opacity-0 pointer-events-none overflow-hidden' : 'w-72 p-6 opacity-100 overflow-y-auto'} bg-slate-900 text-white h-[100dvh] sticky top-0 transition-all duration-300 ease-in-out hide-scrollbar [&::-webkit-scrollbar]:hidden`}>
         <div className="flex items-center justify-between mb-8 min-w-[240px]">
           <div className="flex items-center gap-3 overflow-hidden animate-in fade-in">
             <div 
@@ -2200,11 +1841,6 @@ const App: React.FC = () => {
               >
                 <item.icon size={20} className="shrink-0" />
                 <span className="animate-in fade-in whitespace-nowrap">{item.label}</span>
-                {item.id === 'config' && pendingAppUpdate?.hasUpdate && (
-                  <span className="ml-1 px-1.5 py-0.5 rounded-full bg-emerald-500 text-white text-[8px] font-black uppercase tracking-wider shrink-0">
-                    Nova
-                  </span>
-                )}
                 {idx < 9 && (
                   <kbd className={`ml-auto font-mono text-[8.5px] px-1.5 py-0.5 rounded border ${
                     isActive
@@ -2290,7 +1926,7 @@ const App: React.FC = () => {
         </div>
       </aside>
 
-      <main className="flex-1 flex flex-col h-[calc(100dvh-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))] overflow-hidden relative">
+      <main className="flex-1 flex flex-col h-[100dvh] overflow-hidden relative">
         {/* Marca d'água médica e atmosfera clean exclusiva para farmácias */}
         {currentSegment === 'farmacia' && (
           <PharmacyWatermarkBackground />
@@ -2470,18 +2106,13 @@ const App: React.FC = () => {
           />
         )}
 
-        {/* Alça Lateral Ergonômica para Celulares com Borda Infinita / Gestos */}
+        {/* Alça lateral: só o arraste da borda abre o menu (toque não abre) */}
         {!isFullscreen && (
-          <div 
-            onClick={() => setIsSidebarOpen(true)}
-            onTouchStart={(e) => {
-              e.stopPropagation();
-              setIsSidebarOpen(true);
-            }}
-            className="md:hidden fixed left-0 top-1/2 -translate-y-1/2 z-30 cursor-pointer group select-none py-2 pr-2"
-            title="Deslize ou toque para abrir o menu"
+          <div
+            className="md:hidden fixed left-0 top-1/2 -translate-y-1/2 z-30 pointer-events-none select-none py-2 pr-2"
+            aria-hidden="true"
           >
-            <div className="w-2.5 h-16 bg-blue-600/70 hover:bg-blue-600 active:bg-blue-700 rounded-r-xl shadow-md shadow-blue-600/30 flex items-center justify-center transition-all">
+            <div className="w-2.5 h-16 bg-blue-600/70 rounded-r-xl shadow-md shadow-blue-600/30 flex items-center justify-center">
               <div className="w-0.5 h-6 bg-white/90 rounded-full"></div>
             </div>
           </div>
@@ -2583,8 +2214,6 @@ const App: React.FC = () => {
               serviceOrders={orders.filter(o => !o.isDeleted)} 
               products={products}
               currentUser={currentUser}
-              enabledFeatures={session.enabledFeatures}
-              businessSegment={currentSegment}
             />
           )}
           {activeTab === 'ferramentas' && <ToolsTab settings={settings} currentUser={currentUser} tenantId={session.tenantId || ''} />}
@@ -2619,10 +2248,13 @@ const App: React.FC = () => {
         </div>
       </main>
 
-      {isSidebarOpen && (
+      {(isSidebarOpen || sidebarDrag !== null) && (() => {
+        const sbW = sidebarWidthPx();
+        const offsetNow = sidebarDrag !== null ? sidebarDrag : (isSidebarOpen ? sbW : 0);
+        return (
         <div className="fixed inset-0 bg-transparent z-50 flex justify-start md:hidden">
-          <div className="absolute inset-0 bg-slate-900/25 backdrop-blur-[2px]" onClick={() => setIsSidebarOpen(false)}></div>
-          <div className="relative w-[78vw] max-w-[260px] h-full bg-slate-50 text-slate-900 p-4 sm:p-5 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] flex flex-col shadow-2xl animate-in slide-in-from-left duration-300 border-r border-slate-200/90 rounded-r-3xl overflow-hidden">
+          <div className="absolute inset-0 bg-slate-900/25 backdrop-blur-[2px]" style={{ opacity: sbW ? offsetNow / sbW : 1, transition: sidebarDrag !== null ? 'none' : 'opacity 260ms ease-out' }} onClick={() => setIsSidebarOpen(false)}></div>
+          <div className="relative w-[78vw] max-w-[260px] h-full bg-slate-50 text-slate-900 p-4 sm:p-5 flex flex-col shadow-2xl border-r border-slate-200/90 rounded-r-3xl overflow-hidden" style={{ transform: `translateX(${offsetNow - sbW}px)`, transition: sidebarDrag !== null ? 'none' : 'transform 260ms ease-out' }}>
             <div className="flex justify-between items-center mb-4 shrink-0">
               <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Navegação</span>
               <button onClick={() => setIsSidebarOpen(false)} className="p-1.5 text-slate-500 hover:text-slate-900 transition-colors bg-white border border-slate-200 rounded-full active:scale-90 shadow-xs">
@@ -2672,11 +2304,6 @@ const App: React.FC = () => {
                   >
                     <item.icon size={17} className={isActive ? 'animate-pulse' : 'text-slate-400'} />
                     <span>{item.label}</span>
-                    {item.id === 'config' && pendingAppUpdate?.hasUpdate && (
-                      <span className="ml-auto px-1.5 py-0.5 rounded-full bg-emerald-500 text-white text-[8px] font-black uppercase tracking-wider">
-                        Nova
-                      </span>
-                    )}
                   </button>
                 );
               })}
@@ -2736,7 +2363,8 @@ const App: React.FC = () => {
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
       {renderLogoutModal()}
 
       {/* Modal Interativo de Instalação do App (PWA) no Celular/PC */}

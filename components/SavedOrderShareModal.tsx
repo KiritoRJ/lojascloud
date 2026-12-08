@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { SHOW_HARDWARE_REPORT } from '../utils';
 import { 
   X, Check, Copy, ExternalLink, Printer, 
   Smartphone, User, Eye, Send, Image as ImageIcon, Loader2, Download,
@@ -378,7 +379,7 @@ export const SavedOrderShareModal: React.FC<SavedOrderShareModalProps> = ({
           </div>
 
           {/* SEÇÃO EXPANSÍVEL: TESTES DE HARDWARE & QR CODE */}
-          <div className="border border-slate-200 rounded-xl overflow-hidden bg-slate-50/50">
+          {SHOW_HARDWARE_REPORT && <div className="border border-slate-200 rounded-xl overflow-hidden bg-slate-50/50">
             <button
               type="button"
               onClick={() => setShowHardwareSection(!showHardwareSection)}
@@ -467,7 +468,7 @@ export const SavedOrderShareModal: React.FC<SavedOrderShareModalProps> = ({
                 </div>
               </div>
             )}
-          </div>
+          </div>}
         </div>
 
         {/* RODAPÉ COMPACTO */}
@@ -484,7 +485,7 @@ export const SavedOrderShareModal: React.FC<SavedOrderShareModalProps> = ({
 
       {/* MODAL DE LAUDO TÉCNICO DE HARDWARE */}
       <DiagnosticReportModal
-        isOpen={showDiagnosticReport}
+        isOpen={showDiagnosticReport && SHOW_HARDWARE_REPORT}
         onClose={() => setShowDiagnosticReport(false)}
         order={order}
         settings={settings}

@@ -225,6 +225,34 @@ export class OnlineDB {
   }
 
   // Atualiza preços customizados de uma loja
+  // Link público da loja (definido pelo super admin): usado nos links de acompanhamento e cartão
+  static async getTenantPublicUrl(tenantId: string): Promise<string> {
+    try {
+      const { data, error } = await supabase
+        .from('tenants')
+        .select('public_url')
+        .eq('id', tenantId)
+        .maybeSingle();
+      if (error) return '';
+      return (data as any)?.public_url || '';
+    } catch {
+      return '';
+    }
+  }
+
+  static async updateTenantPublicUrl(tenantId: string, publicUrl: string) {
+    try {
+      const { error } = await supabase
+        .from('tenants')
+        .update({ public_url: publicUrl.trim() || null })
+        .eq('id', tenantId);
+      if (error) throw error;
+      return { success: true };
+    } catch (err: any) {
+      return { success: false, message: err?.message || 'Erro ao salvar o link público.' };
+    }
+  }
+
   static async updateTenantCustomPrices(tenantId: string, prices: { monthly?: number, quarterly?: number, yearly?: number }) {
     try {
       const { error } = await supabase
@@ -788,38 +816,23 @@ export class OnlineDB {
   static async fetchUsers(tenantId: string) {
     if (!tenantId) return [];
     try {
-      const [{ data, error }, empResult] = await Promise.all([
-        supabase
-          .from('users')
-          .select('*')
-          .eq('tenant_id', tenantId)
-          .neq('role', 'deleted')
-          .order('role', { ascending: true }),
-        supabase
-          .from('employees')
-          .select('user_id, email, permissions')
-          .eq('tenant_id', tenantId)
-          .neq('status', 'deleted')
-      ]);
+      const { data, error } = await supabase
+        .from('users')
+        .select('*')
+        .eq('tenant_id', tenantId)
+        .neq('role', 'deleted')
+        .order('role', { ascending: true });
       
       if (error) throw error;
-      const employeesList = (!empResult.error && Array.isArray(empResult.data)) ? empResult.data : [];
-
-      return (data || []).map(u => {
-        const matchedEmp = employeesList.find(
-          (e: any) => e.user_id === u.id || (u.username && e.email === u.username)
-        );
-        return {
-          id: u.id,
-          name: u.name,
-          username: u.username,
-          role: u.role,
-          photo: u.photo,
-          password: u.password,
-          specialty: u.specialty,
-          allowedTabs: matchedEmp?.permissions?.tabs || undefined
-        };
-      });
+      return (data || []).map(u => ({
+        id: u.id,
+        name: u.name,
+        username: u.username,
+        role: u.role,
+        photo: u.photo,
+        password: u.password,
+        specialty: u.specialty
+      }));
     } catch (e) {
       return [];
     }
@@ -1297,16 +1310,7 @@ export class OnlineDB {
       sellerName: d.seller_name,
       sellerId: d.seller_id,
       transactionId: d.transaction_id,
-      isDeleted: d.is_deleted || false,
-      notes: d.notes || (() => {
-        try {
-          if (typeof window === 'undefined' || !d.transaction_id) return undefined;
-          const map = JSON.parse(localStorage.getItem(`sale_receipt_notes_${d.tenant_id || 'global'}`) || '{}');
-          return map[d.transaction_id] || undefined;
-        } catch {
-          return undefined;
-        }
-      })()
+      isDeleted: d.is_deleted || false
     };
   }
 

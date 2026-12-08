@@ -270,7 +270,7 @@ const CatalogManager: React.FC<CatalogManagerProps> = ({ products, setProducts, 
                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full">
                   <div className="flex-1 flex items-center bg-white border border-blue-200 rounded-xl overflow-hidden focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-500/20 transition-all">
                     <span className="pl-4 pr-1 py-3 text-xs font-mono text-slate-400 bg-slate-50 border-r border-blue-100 shrink-0 max-w-[140px] sm:max-w-[240px] truncate">
-                      {typeof window !== 'undefined' ? `${window.location.host}/catalogo/` : '/catalogo/'}
+                      {(() => { try { return new URL(baseUrl).host; } catch { return typeof window !== 'undefined' ? window.location.host : ''; } })()}/catalogo/
                     </span>
                     <input 
                       type="text" 

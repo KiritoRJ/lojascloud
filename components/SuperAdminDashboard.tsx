@@ -1,6 +1,6 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
-import { Users, Plus, Store, ShieldCheck, LogOut, Key, Trash2, CheckCircle2, Globe, Server, Shield, Loader2, AlertCircle, X, Camera, Calendar, Clock, DollarSign, Settings2, Phone, Search, Copy, Check, KeySquare, CreditCard, Sparkles, Eye, EyeOff, Power, AlertTriangle, Cpu, FileText, Receipt, Upload, RefreshCw, Filter, Zap, TrendingUp, HelpCircle } from 'lucide-react';
+import { Link2, Users, Plus, Store, ShieldCheck, LogOut, Key, Trash2, CheckCircle2, Globe, Server, Shield, Loader2, AlertCircle, X, Camera, Calendar, Clock, DollarSign, Settings2, Phone, Search, Copy, Check, KeySquare, CreditCard, Sparkles, Eye, EyeOff, Power, AlertTriangle, Cpu, FileText, Receipt, Upload, RefreshCw, Filter, Zap, TrendingUp, HelpCircle } from 'lucide-react';
 import DatePicker, { registerLocale } from 'react-datepicker';
 import { ptBR } from 'date-fns/locale/pt-BR';
 import 'react-datepicker/dist/react-datepicker.css';
@@ -54,6 +54,7 @@ const SuperAdminDashboard: React.FC<Props> = ({ onLogout, onLoginAs }) => {
     monthlyPrice?: number;
   } | null>(null);
   const [tenantToEditSub, setTenantToEditSub] = useState<{ id: string, name: string, expiresAt: string, status: string, planType?: string } | null>(null);
+  const [tenantToEditPublicUrl, setTenantToEditPublicUrl] = useState<{ id: string, name: string, url: string } | null>(null);
   const [tenantToEditPrices, setTenantToEditPrices] = useState<{ id: string, name: string, monthly?: number, quarterly?: number, yearly?: number } | null>(null);
   const [tenantToEditFeatures, setTenantToEditFeatures] = useState<{ id: string; name: string; features: any; maxUsers: number; maxOS: number; maxProducts: number; printerSize: 58 | 80; retentionMonths: number; } | null>(null);
   const [globalPlans, setGlobalPlans] = useState<any>({});
@@ -335,6 +336,24 @@ const SuperAdminDashboard: React.FC<Props> = ({ onLogout, onLoginAs }) => {
     } finally {
       setIsSaving(false);
     }
+  };
+
+  const handleUpdatePublicUrl = async () => {
+    if (!tenantToEditPublicUrl) return;
+    const url = tenantToEditPublicUrl.url.trim();
+    if (url && !/^https?:\/\//i.test(url) && !/^[a-z0-9.-]+\.[a-z]{2,}/i.test(url)) {
+      setErrorMsg('Informe um endereço válido, por exemplo https://seudominio.com.br');
+      return;
+    }
+    setIsSaving(true);
+    const res = await OnlineDB.updateTenantPublicUrl(tenantToEditPublicUrl.id, url);
+    if (res.success) {
+      setTenantToEditPublicUrl(null);
+      await loadTenants();
+    } else {
+      setErrorMsg(res.message || 'Erro ao salvar o link público.');
+    }
+    setIsSaving(false);
   };
 
   const handleUpdateCustomPrices = async () => {
@@ -1180,6 +1199,15 @@ const SuperAdminDashboard: React.FC<Props> = ({ onLogout, onLoginAs }) => {
                           </button>
                         </Tooltip>
 
+                        <Tooltip content="Definir o endereço público (domínio) desta loja. Usado nos links de acompanhamento de OS, cartão de visita e catálogo.">
+                          <button
+                            onClick={() => setTenantToEditPublicUrl({ id: t.id, name: t.store_name, url: t.public_url || '' })}
+                            className="p-2 sm:p-2.5 bg-cyan-500/10 text-cyan-400 rounded-lg sm:rounded-xl hover:bg-cyan-500 hover:text-white transition-all active:scale-90 cursor-pointer"
+                          >
+                            <Link2 size={15} />
+                          </button>
+                        </Tooltip>
+
                         <Tooltip content="Configurar preços personalizados de mensalidade (Mensal, Trimestral, Anual) cobrados especificamente desta loja.">
                           <button 
                             onClick={() => setTenantToEditPrices({ 
@@ -1913,6 +1941,37 @@ const SuperAdminDashboard: React.FC<Props> = ({ onLogout, onLoginAs }) => {
                 >
                   Fechar
                 </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {tenantToEditPublicUrl && (
+        <div className="fixed inset-0 bg-slate-950/80 z-[100] flex items-center justify-center p-4 sm:p-6 backdrop-blur-sm animate-in fade-in duration-200">
+          <div className="bg-white w-full max-w-sm rounded-2xl sm:rounded-[3rem] overflow-hidden shadow-2xl animate-in zoom-in-95 border border-slate-100">
+            <div className="p-6 sm:p-8 space-y-4">
+              <div className="w-14 h-14 bg-cyan-100 text-cyan-600 rounded-full flex items-center justify-center mx-auto">
+                <Link2 size={26} />
+              </div>
+              <div className="text-center space-y-1">
+                <h3 className="text-sm font-black uppercase tracking-tight text-slate-800">Link público da loja</h3>
+                <p className="text-xs text-slate-500">{tenantToEditPublicUrl.name}</p>
+              </div>
+              <input
+                type="text"
+                value={tenantToEditPublicUrl.url}
+                onChange={(e) => setTenantToEditPublicUrl({ ...tenantToEditPublicUrl, url: e.target.value })}
+                placeholder="https://seudominio.com.br"
+                className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium text-slate-800 outline-none focus:border-cyan-500"
+              />
+              <p className="text-[10px] text-slate-400 leading-relaxed">
+                Usado nos links que os clientes recebem (acompanhamento da O.S., cartão de visita e catálogo). Deixe vazio para usar o endereço padrão do sistema.
+              </p>
+              {errorMsg && <p className="text-xs text-red-600 font-bold">{errorMsg}</p>}
+              <div className="flex gap-2 pt-2">
+                <button onClick={() => { setTenantToEditPublicUrl(null); setErrorMsg(''); }} className="flex-1 py-3 bg-slate-100 text-slate-600 rounded-xl text-xs font-black uppercase">Cancelar</button>
+                <button onClick={handleUpdatePublicUrl} disabled={isSaving} className="flex-1 py-3 bg-cyan-600 text-white rounded-xl text-xs font-black uppercase disabled:opacity-60">{isSaving ? 'Salvando...' : 'Salvar'}</button>
               </div>
             </div>
           </div>

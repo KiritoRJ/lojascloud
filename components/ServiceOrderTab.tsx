@@ -9,8 +9,9 @@ import {
   Wrench, CheckCircle2, Sparkles, QrCode, TrendingUp, MessageSquare, Send, Zap, FileText
 } from 'lucide-react';
 import { ServiceOrder, AppSettings, User, Customer, DeviceDiagnosticResults } from '../types';
-import { formatCurrency, parseCurrencyString, formatDate, formatDateTime, generateRandomNumericCode, getTrackingUrl, getHardwareTestUrl, getWhatsAppDirectUrl, normalizeWhatsAppNumber } from '../utils';
+import { SHOW_HARDWARE_REPORT, formatCurrency, parseCurrencyString, formatDate, formatDateTime, generateRandomNumericCode, getTrackingUrl, getHardwareTestUrl, getWhatsAppDirectUrl, normalizeWhatsAppNumber } from '../utils';
 import { OnlineDB } from '../utils/api';
+import { takeNativePhoto, isNativeCameraAvailable } from './nativeCamera';
 import { areServiceOrdersEqual } from '../utils/orderUtils';
 import { SavedOrderShareModal } from './SavedOrderShareModal';
 import { DiagnosticReportModal } from './DiagnosticReportModal';
@@ -633,6 +634,27 @@ const ServiceOrderTab: React.FC<Props> = ({
   };
 
   // Gerencia a seleção de arquivos de imagem
+  // APK: abre a câmera nativa; no navegador e no .exe segue o seletor de arquivo normal
+  const addNativePhoto = async (field: 'photos' | 'finishedPhotos') => {
+    const dataUrl = await takeNativePhoto();
+    if (!dataUrl) return;
+    setIsCompressing(true);
+    try {
+      const compressed = await compressImage(dataUrl);
+      setFormData(prev => ({ ...prev, [field]: [...(prev[field] || []), compressed] }));
+    } catch (err) {
+      console.error('Erro ao processar foto', err);
+    } finally {
+      setIsCompressing(false);
+    }
+  };
+
+  const handleNativePhotoClick = (e: React.MouseEvent, field: 'photos' | 'finishedPhotos') => {
+    if (!isNativeCameraAvailable()) return;
+    e.preventDefault();
+    addNativePhoto(field);
+  };
+
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>, field: 'photos' | 'finishedPhotos') => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
@@ -1931,7 +1953,7 @@ const ServiceOrderTab: React.FC<Props> = ({
                      </span>
                      {(() => {
                        const orderDiag = getOrderDiagnostics(order);
-                       if (!orderDiag) return null;
+                       if (!orderDiag || !SHOW_HARDWARE_REPORT) return null;
                        return (
                          <button
                            type="button"
@@ -2499,7 +2521,7 @@ const ServiceOrderTab: React.FC<Props> = ({
                 </div>
 
                 {/* LAUDO DE TESTES DE HARDWARE DO CELULAR */}
-                {(() => {
+                {SHOW_HARDWARE_REPORT && (() => {
                   const formDiag = getOrderDiagnostics(formData as ServiceOrder);
                   return (
                     <div className="bg-gradient-to-br from-indigo-50/80 via-blue-50/40 to-slate-50 p-4 rounded-3xl space-y-3 border border-indigo-100 shadow-xs">
@@ -2700,11 +2722,11 @@ const ServiceOrderTab: React.FC<Props> = ({
                     <div className="space-y-2">
                       <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1.5"><Camera size={10}/> Fotos de Entrada</label>
                       <div className="grid grid-cols-4 gap-2">
-                        <label className="aspect-square bg-white border border-slate-200 rounded-xl flex items-center justify-center text-slate-400 cursor-pointer active:scale-95 transition-all">
+                        <label className="aspect-square bg-white border border-slate-200 rounded-xl flex items-center justify-center text-slate-400 cursor-pointer active:scale-95 transition-all" onClick={(e) => handleNativePhotoClick(e, 'photos')}>
                           {isCompressing ? <Loader2 className="animate-spin" size={14} /> : <Plus size={20} />}
                          <input
   type="file"
-  accept="*/*"
+  accept="image/*"
   multiple
   className="hidden"
   onChange={(e) => handleFileChange(e, 'photos')}
@@ -2723,11 +2745,11 @@ const ServiceOrderTab: React.FC<Props> = ({
                       <div className="space-y-2 animate-in fade-in">
                         <label className="text-[9px] font-black text-emerald-600 uppercase tracking-widest flex items-center gap-1.5"><CheckCircle size={10}/> Fotos de Saída</label>
                         <div className="grid grid-cols-4 gap-2">
-                          <label className="aspect-square bg-white border border-emerald-100 rounded-xl flex items-center justify-center text-emerald-400 cursor-pointer active:scale-95 transition-all">
+                          <label className="aspect-square bg-white border border-emerald-100 rounded-xl flex items-center justify-center text-emerald-400 cursor-pointer active:scale-95 transition-all" onClick={(e) => handleNativePhotoClick(e, 'finishedPhotos')}>
                             {isCompressing ? <Loader2 className="animate-spin" size={14} /> : <Plus size={20} />}
                             <input
                               type="file"
-                              accept="*/*"
+                              accept="image/*"
                               multiple
                               className="hidden"
                               onChange={(e) => handleFileChange(e, 'finishedPhotos')}
@@ -3502,7 +3524,7 @@ const ServiceOrderTab: React.FC<Props> = ({
 
       {/* MODAL DE LAUDO TÉCNICO DE TESTES DE HARDWARE */}
       <DiagnosticReportModal
-        isOpen={!!selectedOrderForDiagnostic}
+        isOpen={!!selectedOrderForDiagnostic && SHOW_HARDWARE_REPORT}
         onClose={() => setSelectedOrderForDiagnostic(null)}
         order={selectedOrderForDiagnostic ? (orders.find(o => o.id === selectedOrderForDiagnostic.id) || selectedOrderForDiagnostic) : null}
         settings={settings}

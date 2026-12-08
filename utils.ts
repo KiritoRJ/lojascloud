@@ -68,18 +68,29 @@ export const getProductEffectivePrice = (product: { salePrice: number; promotion
  * Adapta-se sempre automaticamente ao domínio ativo no navegador, garantindo funcionamento
  * consistente para usuários externos sem depender de configuração manual.
  */
-export const getAppBaseUrl = (_settings?: { customDomain?: string } | null): string => {
-  if (typeof window !== 'undefined') {
-    const origin = window.location?.origin;
-    if (origin && origin !== 'null' && !origin.startsWith('file://')) {
-      return origin.replace(/\/+$/, '');
-    }
-    if (window.location?.protocol?.startsWith('http') && window.location?.host) {
-      return `${window.location.protocol}//${window.location.host}`.replace(/\/+$/, '');
-    }
-  }
+// Endereço público padrão (usado pelo APK e pelo .exe, que não têm um endereço público próprio)
+export const PUBLIC_SITE_URL = 'https://lojascloud-1d7d.vercel.app';
 
-  return '';
+// Liga/desliga o laudo de testes de hardware (tela de OS, compartilhar e acompanhamento)
+export const SHOW_HARDWARE_REPORT = false;
+
+/**
+ * Endereço público do sistema para links externos (acompanhamento de OS, cartão, catálogo).
+ * 1) Domínio definido pelo super admin para a loja (customDomain);
+ * 2) Origem do navegador, quando o sistema está num site público;
+ * 3) Dentro do APK ou do .exe (localhost/127.0.0.1), usa o endereço público do sistema.
+ */
+export const getAppBaseUrl = (settings?: { customDomain?: string } | null): string => {
+  const custom = String(settings?.customDomain || '').trim().replace(/\/+$/, '');
+  if (custom) return /^https?:\/\//i.test(custom) ? custom : `https://${custom}`;
+
+  if (typeof window !== 'undefined') {
+    const origin = window.location?.origin || '';
+    const isLocal = !origin || origin === 'null' || origin.startsWith('file:') ||
+      /localhost|127\.0\.0\.1/.test(origin);
+    if (!isLocal) return origin.replace(/\/+$/, '');
+  }
+  return PUBLIC_SITE_URL;
 };
 
 /**

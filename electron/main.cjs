@@ -260,6 +260,64 @@ ipcMain.handle('lc:force-update', async () => {
   }
 });
 
+function restoreRendererFocus(hard = false) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  try {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    if (hard) mainWindow.blur();
+    mainWindow.focus();
+    mainWindow.webContents.focus();
+  } catch (_) {}
+}
+
+ipcMain.on('lc:alert', (event, message) => {
+  try {
+    const opts = {
+      type: 'info',
+      title: 'Lojas Cloud',
+      message: String(message == null ? '' : message),
+      buttons: ['OK'],
+      defaultId: 0,
+      noLink: true,
+    };
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      dialog.showMessageBoxSync(mainWindow, opts);
+    } else {
+      dialog.showMessageBoxSync(opts);
+    }
+  } catch (_) {}
+  restoreRendererFocus(false);
+  event.returnValue = true;
+});
+
+ipcMain.on('lc:confirm', (event, message) => {
+  let confirmed = false;
+  try {
+    const opts = {
+      type: 'question',
+      title: 'Lojas Cloud',
+      message: String(message == null ? '' : message),
+      buttons: ['Confirmar', 'Cancelar'],
+      defaultId: 0,
+      cancelId: 1,
+      noLink: true,
+    };
+    const idx = (mainWindow && !mainWindow.isDestroyed())
+      ? dialog.showMessageBoxSync(mainWindow, opts)
+      : dialog.showMessageBoxSync(opts);
+    confirmed = idx === 0;
+  } catch (_) {
+    confirmed = false;
+  }
+  restoreRendererFocus(false);
+  event.returnValue = confirmed;
+});
+
+ipcMain.on('lc:refocus', (event, hard) => {
+  restoreRendererFocus(Boolean(hard));
+  event.returnValue = true;
+});
+
 // ---------- servidor embutido ----------
 async function startEmbeddedServer() {
   serverPort = await pickPort();
@@ -323,6 +381,7 @@ function setupPermissions() {
       cancelId: list.length,
     });
     callback(response < list.length ? list[response].deviceId : undefined);
+    restoreRendererFocus(false);
   });
 }
 
@@ -352,12 +411,25 @@ function createWindow(url) {
     mainWindow.maximize();
     mainWindow.show();
     mainWindow.setFullScreen(true);
-    mainWindow.focus();
+    restoreRendererFocus(false);
   });
   mainWindow.webContents.once('did-finish-load', () => {
-    if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isFullScreen()) {
-      mainWindow.setFullScreen(true);
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (!mainWindow.isFullScreen()) mainWindow.setFullScreen(true);
+      mainWindow.webContents.focus();
     }
+  });
+  mainWindow.on('focus', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.focus();
+  });
+  mainWindow.on('restore', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.focus();
+  });
+  mainWindow.on('enter-full-screen', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.focus();
+  });
+  mainWindow.on('leave-full-screen', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.focus();
   });
   mainWindow.loadURL(url);
 

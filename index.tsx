@@ -14,6 +14,70 @@ setDefaultLocale('pt-BR');
 const isNativeAndroidWebView =
   typeof window !== 'undefined' && Boolean((window as any).AndroidBridge);
 
+// No Electron Desktop (Windows), diálogos JS nativos (alert/confirm/prompt) e impressão
+// podem travar o foco de teclado do WebView. Roteia para diálogos nativos e restaura o foco.
+if (typeof window !== 'undefined' && (window as any).lojasCloudDesktop?.isDesktop) {
+  const desktop = (window as any).lojasCloudDesktop;
+  const restoreInputFocus = (prevEl: Element | null, hard = false) => {
+    try {
+      desktop.refocusWindow?.(hard);
+      window.focus();
+      if (prevEl && prevEl instanceof HTMLElement && prevEl.isConnected && typeof prevEl.focus === 'function') {
+        prevEl.focus({ preventScroll: true });
+      }
+    } catch (_) {}
+  };
+
+  if (typeof desktop.alertSync === 'function') {
+    window.alert = (message?: any) => {
+      const prevEl = document.activeElement;
+      desktop.alertSync(message == null ? '' : String(message));
+      setTimeout(() => restoreInputFocus(prevEl, false), 0);
+    };
+  }
+
+  if (typeof desktop.confirmSync === 'function') {
+    window.confirm = (message?: string) => {
+      const prevEl = document.activeElement;
+      const result = Boolean(desktop.confirmSync(message == null ? '' : String(message)));
+      setTimeout(() => restoreInputFocus(prevEl, false), 0);
+      return result;
+    };
+  }
+
+  const origPrompt = window.prompt.bind(window);
+  window.prompt = (message?: string, defaultValue?: string) => {
+    const prevEl = document.activeElement;
+    const res = origPrompt(message, defaultValue);
+    setTimeout(() => restoreInputFocus(prevEl, true), 10);
+    return res;
+  };
+
+  const origPrint = window.print.bind(window);
+  window.print = () => {
+    const prevEl = document.activeElement;
+    origPrint();
+    setTimeout(() => restoreInputFocus(prevEl, true), 50);
+  };
+  window.addEventListener('afterprint', () => restoreInputFocus(document.activeElement, true));
+
+  document.addEventListener('mousedown', (ev) => {
+    const target = ev.target as HTMLElement | null;
+    if (!target) return;
+    const editable = target.closest('input, textarea, select, [contenteditable="true"]') as HTMLElement | null;
+    if (!editable) return;
+    if (!document.hasFocus()) {
+      desktop.refocusWindow?.(true);
+      window.focus();
+      setTimeout(() => {
+        try {
+          editable.focus({ preventScroll: true });
+        } catch (_) {}
+      }, 0);
+    }
+  }, true);
+}
+
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator && window.self === window.top) {
   if (isNativeAndroidWebView) {
     try {

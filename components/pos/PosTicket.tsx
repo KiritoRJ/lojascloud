@@ -235,47 +235,6 @@ export const PosTicket: React.FC<PosTicketProps> = ({
 
       {/* Rodapé da Bobina: Totais & Grande Display de Supermercado */}
       <div className="shrink-0 p-2.5 sm:p-3 bg-slate-50 border-t border-slate-200 space-y-2">
-        {/* Alerta de Margem ou Prejuízo */}
-        {cart.length > 0 && (
-          isCartInLoss ? (
-            <div className="p-2 bg-red-600 text-white rounded-xl text-[9px] font-black uppercase tracking-wider flex items-center gap-1.5 shadow-xs animate-pulse">
-              <AlertTriangle size={13} className="shrink-0" />
-              <span>Atenção: Prejuízo Estimado de -{formatCurrency(cartCost - finalTotal)}</span>
-            </div>
-          ) : (
-            <div className="flex items-center justify-between px-2.5 py-1.5 bg-emerald-50 text-emerald-800 rounded-xl text-[9px] font-bold border border-emerald-200/80">
-              <span className="flex items-center gap-1">
-                <TrendingUp size={11} className="text-emerald-600" /> Lucro Bruto Estimado:
-              </span>
-              <span className="font-mono font-black text-emerald-700">
-                {formatCurrency(cartProfit)} ({(profitMarginPercent ?? 0).toFixed(0)}%)
-              </span>
-            </div>
-          )
-        )}
-
-        {/* Venda Casada / Checkout rápido */}
-        {cart.length > 0 && crossSellSuggestions.length > 0 && (
-          <div className="bg-blue-50/70 border border-blue-200/80 rounded-xl p-2 space-y-1.5">
-            <span className="text-[8px] font-black text-blue-900 uppercase tracking-wider flex items-center gap-1">
-              <Sparkles size={10} className="text-blue-600" /> Ofertas de Caixa (+Ticket)
-            </span>
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 custom-scrollbar">
-              {crossSellSuggestions.map(p => (
-                <button
-                  key={p.id}
-                  onClick={() => onAddToCart(p)}
-                  className="px-2 py-1 bg-white hover:bg-blue-600 hover:text-white border border-blue-200 rounded-lg text-[8px] font-bold text-blue-800 shrink-0 transition-all flex items-center gap-1 shadow-2xs active:scale-95"
-                >
-                  <Plus size={8} />
-                  <span className="max-w-[70px] truncate">{p.name}</span>
-                  <span className="font-mono font-black text-emerald-600 group-hover:text-white">+{formatCurrency(p.salePrice)}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
         {/* Subtotal, Descontos e Acréscimos */}
         <div className="space-y-0.5 text-slate-600 text-[11px] px-1">
           <div className="flex justify-between font-medium">

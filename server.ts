@@ -1855,4 +1855,14 @@ async function startServer() {
   });
 }
 
-startServer();
+process.on('unhandledRejection', (reason) => {
+  console.error('[server] Unhandled promise rejection:', reason);
+});
+
+process.on('uncaughtException', (err) => {
+  console.error('[server] Uncaught exception:', err);
+});
+
+startServer().catch((err) => {
+  console.error('[server] Failed to start:', err);
+});

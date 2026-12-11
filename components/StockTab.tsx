@@ -347,36 +347,67 @@ const StockTab: React.FC<Props> = ({ products, setProducts, onDeleteProduct, set
     await runAIAnalysisOnBase64(formData.photo);
   };
 
+  const safeStopScannerInstance = async (scanner: Html5Qrcode | null) => {
+    if (!scanner) return;
+    try {
+      if (scanner.isScanning) {
+        await scanner.stop();
+      }
+    } catch (_) {}
+    try {
+      scanner.clear();
+    } catch (_) {}
+  };
+
   const startScanner = async (mode: 'form' | 'search' = 'form') => {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      alert("A câmera não está disponível neste navegador ou dispositivo.");
+      return;
+    }
+
     setIsScannerOpen(true);
     setTimeout(async () => {
+      const regionEl = document.getElementById("scanner-region");
+      if (!regionEl) return;
+
+      await safeStopScannerInstance(scannerRef.current);
+      scannerRef.current = null;
+
       try {
+        const cameras = await Html5Qrcode.getCameras().catch(() => []);
+        if (!cameras || cameras.length === 0) {
+          alert("Nenhuma câmera encontrada neste dispositivo.");
+          setIsScannerOpen(false);
+          return;
+        }
+
         const html5QrCode = new Html5Qrcode("scanner-region");
+        const scanConfig = {
+          fps: 20,
+          qrbox: { width: 280, height: 180 },
+          aspectRatio: 1.777778
+        };
+        const onScanSuccess = (decodedText: string) => {
+          playBeepSound();
+          if (mode === 'form') {
+            setFormData(prev => ({ ...prev, barcode: decodedText }));
+          } else {
+            setSearchTerm(decodedText);
+          }
+          stopScanner();
+        };
+
+        try {
+          await html5QrCode.start({ facingMode: "environment" }, scanConfig, onScanSuccess, () => {});
+        } catch (envErr: any) {
+          // Fallback para primeira câmera disponível (ex: webcam de notebook/PC sem câmera traseira)
+          await html5QrCode.start(cameras[0].id, scanConfig, onScanSuccess, () => {});
+        }
+
         scannerRef.current = html5QrCode;
-        
-        await html5QrCode.start(
-          { facingMode: "environment" },
-          {
-            fps: 20,
-            qrbox: { width: 280, height: 180 },
-            aspectRatio: 1.777778
-          },
-          (decodedText) => {
-            playBeepSound();
-            if (mode === 'form') {
-              setFormData(prev => ({ ...prev, barcode: decodedText }));
-            } else {
-              setSearchTerm(decodedText);
-            }
-            stopScanner();
-          },
-          () => {}
-        );
 
         // Tentar forçar o foco contínuo se o navegador suportar
         try {
-          // Em versões mais antigas do html5-qrcode, getRunningTrack pode não existir
-          // Vamos tentar pegar diretamente do elemento de vídeo
           const videoElement = document.querySelector("#scanner-region video") as HTMLVideoElement;
           const stream = videoElement?.srcObject as MediaStream;
           const track = stream?.getVideoTracks()[0];
@@ -389,7 +420,6 @@ const StockTab: React.FC<Props> = ({ products, setProducts, onDeleteProduct, set
               constraints.focusMode = 'continuous';
             }
             
-            // Tentar aplicar 2x de zoom se disponível
             if (capabilities.zoom) {
               const maxZoom = capabilities.zoom.max || 1;
               constraints.zoom = Math.min(2, maxZoom);
@@ -402,28 +432,38 @@ const StockTab: React.FC<Props> = ({ products, setProducts, onDeleteProduct, set
         } catch (focusErr) {
           console.warn("Não foi possível ajustar o foco automaticamente:", focusErr);
         }
-      } catch (err) {
-        console.error("Erro ao iniciar scanner:", err);
-        alert("Não foi possível acessar a câmera.");
+      } catch (err: any) {
+        scannerRef.current = null;
+        const msg = String(err?.message || err || '');
+        if (msg.includes('NotFoundError') || msg.includes('Requested device not found')) {
+          console.warn("Câmera não encontrada neste dispositivo:", err);
+          alert("Nenhuma câmera foi encontrada neste dispositivo.");
+        } else {
+          console.warn("Erro ao iniciar scanner:", err);
+          alert("Não foi possível acessar a câmera.");
+        }
         setIsScannerOpen(false);
       }
     }, 300);
   };
 
   const stopScanner = async () => {
-    if (scannerRef.current) {
-      try {
-        await scannerRef.current.stop();
-      } catch (e) {}
-      scannerRef.current = null;
-    }
+    const active = scannerRef.current;
+    scannerRef.current = null;
+    await safeStopScannerInstance(active);
     setIsScannerOpen(false);
   };
 
   useEffect(() => {
     return () => {
-      if (scannerRef.current) {
-        scannerRef.current.stop().catch(() => {});
+      const active = scannerRef.current;
+      scannerRef.current = null;
+      if (active) {
+        try {
+          if (active.isScanning) {
+            active.stop().catch(() => {});
+          }
+        } catch (_) {}
       }
     };
   }, []);

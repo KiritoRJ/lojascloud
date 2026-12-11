@@ -5,7 +5,7 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
-function resolveBuildMeta() {
+function resolveBuildMeta(isBuild: boolean) {
   const builtAt = new Date().toISOString();
   const baseMinor = '2.1';
 
@@ -16,7 +16,7 @@ function resolveBuildMeta() {
     ''
   ).trim().slice(0, 7);
 
-  if (!commitSha) {
+  if (isBuild && !commitSha) {
     try {
       commitSha = execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] })
         .toString()
@@ -28,7 +28,7 @@ function resolveBuildMeta() {
   }
 
   let patchNumber = (process.env.GITHUB_RUN_NUMBER || '').trim();
-  if (!patchNumber) {
+  if (isBuild && !patchNumber) {
     try {
       const count = execSync('git rev-list --count HEAD', { stdio: ['ignore', 'pipe', 'ignore'] })
         .toString()
@@ -55,8 +55,9 @@ function resolveBuildMeta() {
   return { version, commitSha, builtAt, buildId };
 }
 
-export default defineConfig(() => {
-    const buildMeta = resolveBuildMeta();
+export default defineConfig(({ command }) => {
+    const isBuild = command === 'build';
+    const buildMeta = resolveBuildMeta(isBuild);
 
     const versionManifestPlugin = {
       name: 'lojas-cloud-version-manifest',
@@ -89,11 +90,17 @@ export default defineConfig(() => {
         __APP_BUILT_AT__: JSON.stringify(buildMeta.builtAt),
         __APP_COMMIT__: JSON.stringify(buildMeta.commitSha),
       },
+      optimizeDeps: {
+        entries: ['index.html'],
+      },
       server: {
         port: 3000,
         host: '0.0.0.0',
         hmr: false,
         proxy: {},
+        watch: {
+          ignored: ['**/dist/**', '**/dist-server/**', '**/release/**', '**/app/**', '**/dev-dist/**'],
+        },
       },
       plugins: [
         react(),
@@ -145,8 +152,7 @@ export default defineConfig(() => {
             ]
           },
           devOptions: {
-            enabled: true,
-            navigateFallback: 'index.html',
+            enabled: false,
           }
         })
       ],

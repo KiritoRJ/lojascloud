@@ -372,37 +372,68 @@ const SalesTab: React.FC<Props> = ({
   const [isScannerOpen, setIsScannerOpen] = useState(false);
   const scannerRef = useRef<Html5Qrcode | null>(null);
 
-  const startScanner = async (mode: 'search' = 'search') => {
+  const safeStopScannerInstance = async (scanner: Html5Qrcode | null) => {
+    if (!scanner) return;
+    try {
+      if (scanner.isScanning) {
+        await scanner.stop();
+      }
+    } catch (_) {}
+    try {
+      scanner.clear();
+    } catch (_) {}
+  };
+
+  const startScanner = async (_mode: 'search' = 'search') => {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      alert("A câmera não está disponível neste navegador ou dispositivo.");
+      return;
+    }
+
     setIsScannerOpen(true);
     setTimeout(async () => {
+      const regionEl = document.getElementById("scanner-region-sales");
+      if (!regionEl) return;
+
+      await safeStopScannerInstance(scannerRef.current);
+      scannerRef.current = null;
+
       try {
+        const cameras = await Html5Qrcode.getCameras().catch(() => []);
+        if (!cameras || cameras.length === 0) {
+          alert("Nenhuma câmera encontrada neste dispositivo.");
+          setIsScannerOpen(false);
+          return;
+        }
+
         const html5QrCode = new Html5Qrcode("scanner-region-sales");
+        const scanConfig = {
+          fps: 20,
+          qrbox: { width: 280, height: 180 },
+          aspectRatio: 1.777778
+        };
+        const onScanSuccess = (decodedText: string) => {
+          playBeepSound();
+          const product = products.find(p => p.barcode === decodedText);
+          if (product) {
+            addToCart(product);
+          } else {
+            setProductSearch(decodedText);
+          }
+          stopScanner();
+        };
+
+        try {
+          await html5QrCode.start({ facingMode: "environment" }, scanConfig, onScanSuccess, () => {});
+        } catch (envErr: any) {
+          // Fallback para primeira câmera disponível (ex: webcam de notebook/PC sem câmera traseira)
+          await html5QrCode.start(cameras[0].id, scanConfig, onScanSuccess, () => {});
+        }
+
         scannerRef.current = html5QrCode;
-        
-        await html5QrCode.start(
-          { facingMode: "environment" },
-          {
-            fps: 20,
-            qrbox: { width: 280, height: 180 },
-            aspectRatio: 1.777778
-          },
-          (decodedText) => {
-            playBeepSound();
-            const product = products.find(p => p.barcode === decodedText);
-            if (product) {
-              addToCart(product);
-            } else {
-              setProductSearch(decodedText);
-            }
-            stopScanner();
-          },
-          () => {}
-        );
 
         // Tentar forçar o foco contínuo se o navegador suportar
         try {
-          // Em versões mais antigas do html5-qrcode, getRunningTrack pode não existir
-          // Vamos tentar pegar diretamente do elemento de vídeo
           const videoElement = document.querySelector("#scanner-region-sales video") as HTMLVideoElement;
           const stream = videoElement?.srcObject as MediaStream;
           const track = stream?.getVideoTracks()[0];
@@ -415,7 +446,6 @@ const SalesTab: React.FC<Props> = ({
               constraints.focusMode = 'continuous';
             }
             
-            // Tentar aplicar 2x de zoom se disponível
             if (capabilities.zoom) {
               const maxZoom = capabilities.zoom.max || 1;
               constraints.zoom = Math.min(2, maxZoom);
@@ -428,21 +458,25 @@ const SalesTab: React.FC<Props> = ({
         } catch (focusErr) {
           console.warn("Não foi possível ajustar o foco automaticamente:", focusErr);
         }
-      } catch (err) {
-        console.error("Erro ao iniciar scanner:", err);
-        alert("Não foi possível acessar a câmera.");
+      } catch (err: any) {
+        scannerRef.current = null;
+        const msg = String(err?.message || err || '');
+        if (msg.includes('NotFoundError') || msg.includes('Requested device not found')) {
+          console.warn("Câmera não encontrada neste dispositivo:", err);
+          alert("Nenhuma câmera foi encontrada neste dispositivo.");
+        } else {
+          console.warn("Erro ao iniciar scanner:", err);
+          alert("Não foi possível acessar a câmera.");
+        }
         setIsScannerOpen(false);
       }
     }, 300);
   };
 
   const stopScanner = async () => {
-    if (scannerRef.current) {
-      try {
-        await scannerRef.current.stop();
-      } catch (e) {}
-      scannerRef.current = null;
-    }
+    const active = scannerRef.current;
+    scannerRef.current = null;
+    await safeStopScannerInstance(active);
     setIsScannerOpen(false);
   };
 
@@ -553,8 +587,14 @@ const SalesTab: React.FC<Props> = ({
 
   useEffect(() => {
     return () => {
-      if (scannerRef.current) {
-        scannerRef.current.stop().catch(() => {});
+      const active = scannerRef.current;
+      scannerRef.current = null;
+      if (active) {
+        try {
+          if (active.isScanning) {
+            active.stop().catch(() => {});
+          }
+        } catch (_) {}
       }
     };
   }, []);
@@ -2059,47 +2099,6 @@ const SalesTab: React.FC<Props> = ({
                   </div>
 
                   <div className="px-4 py-3 bg-slate-50 border-t border-slate-100 space-y-2.5">
-                    {/* ALERTA DE PREJUÍZO / MARGEM MOBILE */}
-                    {cart.length > 0 && (
-                      isCartInLoss ? (
-                        <div className="p-2 bg-red-500 text-white rounded-lg text-[8px] font-black uppercase tracking-wider flex items-center gap-1.5 shadow-sm animate-pulse">
-                          <AlertTriangle size={12} className="shrink-0" />
-                          <span>Prejuízo Detectado: -{formatCurrency(cartCost - finalTotal)}</span>
-                        </div>
-                      ) : (
-                        <div className="flex items-center justify-between px-2 py-1 bg-emerald-50 text-emerald-800 rounded-md text-[8px] font-bold border border-emerald-100">
-                          <span className="flex items-center gap-1">
-                            <TrendingUp size={10} className="text-emerald-600" /> Lucro Est.:
-                          </span>
-                          <span className="font-black text-emerald-700">
-                            {formatCurrency(cartProfit)} ({(profitMarginPercent ?? 0).toFixed(0)}%)
-                          </span>
-                        </div>
-                      )
-                    )}
-
-                    {/* VENDA CASADA MOBILE */}
-                    {cart.length > 0 && crossSellSuggestions.length > 0 && (
-                      <div className="bg-blue-50/70 border border-blue-100 rounded-lg p-2 space-y-1">
-                        <span className="text-[7px] font-black text-blue-900 uppercase tracking-wider flex items-center gap-1">
-                          <Sparkles size={9} className="text-blue-600" /> Sugestão de Venda Casada
-                        </span>
-                        <div className="flex items-center gap-1 overflow-x-auto pb-0.5 custom-scrollbar">
-                          {crossSellSuggestions.map(p => (
-                            <button
-                              key={p.id}
-                              onClick={() => addToCart(p)}
-                              className="px-2 py-1 bg-white hover:bg-blue-600 hover:text-white border border-blue-200 rounded-md text-[7px] font-black uppercase text-blue-800 shrink-0 transition-all flex items-center gap-1 active:scale-95 shadow-2xs"
-                            >
-                              <Plus size={8} />
-                              <span className="max-w-[65px] truncate">{p.name}</span>
-                              <span className="text-emerald-600 font-bold">+{formatCurrency(p.salePrice)}</span>
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
                     <div className="space-y-1">
                       <div className="flex justify-between text-[10px] font-bold text-slate-400 uppercase tracking-widest">
                         <span>Subtotal</span>

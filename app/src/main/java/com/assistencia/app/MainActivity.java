@@ -143,13 +143,7 @@ public class MainActivity extends AppCompatActivity {
             }
         }
 
-        // Evita cache HTTP preso no WebView quando há atualização local ou em recarregamentos
-        if (hasLocalWebUpdate()) {
-            settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
-            webView.clearCache(true);
-        } else {
-            settings.setCacheMode(WebSettings.LOAD_DEFAULT);
-        }
+        settings.setCacheMode(WebSettings.LOAD_DEFAULT);
 
         // Intercepta também requisições de Service Workers antigos para que nunca sirvam layout antigo
         try {

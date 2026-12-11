@@ -6,10 +6,14 @@ const { app, BrowserWindow, session, shell, dialog, Menu, ipcMain } = require('e
 const path = require('path');
 const fs = require('fs');
 const net = require('net');
+const crypto = require('crypto');
 
 const isDev = !app.isPackaged;
+const APP_BOOT_ID = crypto.randomUUID();
 let mainWindow = null;
 let serverPort = null;
+let activeDesktopSession = null;
+let isDisconnectingOnExit = false;
 
 // ---------- instância única ----------
 if (!app.requestSingleInstanceLock()) {
@@ -250,6 +254,7 @@ ipcMain.handle('lc:check-update', async (_event, currentVersion, currentBuildId)
 ipcMain.handle('lc:force-update', async () => {
   try {
     const res = await downloadSiteUpdate();
+    await disconnectActiveDesktopSession('force-update');
     // limpa só o cache de arquivos antigos (service worker); IndexedDB e login ficam intactos
     await session.defaultSession.clearStorageData({ storages: ['serviceworkers', 'cachestorage'] });
     await session.defaultSession.clearCache();
@@ -316,6 +321,69 @@ ipcMain.on('lc:confirm', (event, message) => {
 ipcMain.on('lc:refocus', (event, hard) => {
   restoreRendererFocus(Boolean(hard));
   event.returnValue = true;
+});
+
+const ACTIVE_SESSION_FILE = () => path.join(app.getPath('userData'), 'active-desktop-session.json');
+
+function readSavedActiveSession() {
+  if (activeDesktopSession && activeDesktopSession.tenantId && activeDesktopSession.deviceId) {
+    return activeDesktopSession;
+  }
+  try {
+    const raw = fs.readFileSync(ACTIVE_SESSION_FILE(), 'utf8');
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.tenantId && parsed.deviceId) {
+      activeDesktopSession = {
+        tenantId: String(parsed.tenantId),
+        deviceId: String(parsed.deviceId),
+      };
+      return activeDesktopSession;
+    }
+  } catch (_) {}
+  return null;
+}
+
+function saveActiveSession(payload) {
+  if (payload && payload.tenantId && payload.deviceId) {
+    activeDesktopSession = {
+      tenantId: String(payload.tenantId),
+      deviceId: String(payload.deviceId),
+    };
+    try {
+      fs.mkdirSync(app.getPath('userData'), { recursive: true });
+      fs.writeFileSync(ACTIVE_SESSION_FILE(), JSON.stringify(activeDesktopSession), 'utf8');
+    } catch (_) {}
+  } else {
+    activeDesktopSession = null;
+    rmrf(ACTIVE_SESSION_FILE());
+  }
+}
+
+async function disconnectActiveDesktopSession(_reason) {
+  const sess = readSavedActiveSession();
+  activeDesktopSession = null;
+  rmrf(ACTIVE_SESSION_FILE());
+  if (!sess || !sess.tenantId || !sess.deviceId || !serverPort) return;
+  try {
+    await fetch(`http://127.0.0.1:${serverPort}/api/pos/terminal-leave`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tenantId: sess.tenantId, machineId: sess.deviceId }),
+      signal: AbortSignal.timeout(1500),
+    });
+  } catch (_) {}
+}
+
+ipcMain.on('lc:get-boot-id', (event) => {
+  event.returnValue = APP_BOOT_ID;
+});
+
+ipcMain.on('lc:set-active-session', (_event, payload) => {
+  saveActiveSession(payload);
+});
+
+ipcMain.on('lc:clear-active-session', () => {
+  saveActiveSession(null);
 });
 
 // ---------- servidor embutido ----------
@@ -452,6 +520,32 @@ function createWindow(url) {
     }
     if (isDev && i.key === 'F12' && i.type === 'keyDown') mainWindow.webContents.toggleDevTools();
   });
+  mainWindow.on('close', (event) => {
+    const pending = readSavedActiveSession();
+    if (!isDisconnectingOnExit && pending) {
+      event.preventDefault();
+      isDisconnectingOnExit = true;
+      (async () => {
+        try {
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            await Promise.race([
+              mainWindow.webContents.executeJavaScript(
+                `try { localStorage.removeItem('session_pro'); localStorage.removeItem('currentUser_pro'); localStorage.removeItem('cached_current_reseller'); localStorage.removeItem('lc_desktop_boot_id'); } catch (_) {}`
+              ),
+              new Promise((r) => setTimeout(r, 300)),
+            ]);
+          }
+        } catch (_) {}
+        await disconnectActiveDesktopSession('window-close');
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.destroy();
+        }
+      })();
+    }
+  });
+  mainWindow.webContents.on('render-process-gone', () => {
+    disconnectActiveDesktopSession('renderer-crash');
+  });
   mainWindow.on('closed', () => { mainWindow = null; });
 }
 
@@ -459,10 +553,21 @@ app.whenReady().then(async () => {
   try {
     setupPermissions();
     const url = await startEmbeddedServer();
+    await disconnectActiveDesktopSession('startup-recovery');
     createWindow(url);
   } catch (err) {
     dialog.showErrorBox('Lojas Cloud', 'Falha ao iniciar o sistema:\n' + (err && err.message ? err.message : err));
     app.quit();
+  }
+});
+app.on('before-quit', (event) => {
+  const pending = readSavedActiveSession();
+  if (!isDisconnectingOnExit && pending) {
+    event.preventDefault();
+    isDisconnectingOnExit = true;
+    disconnectActiveDesktopSession('before-quit').finally(() => {
+      app.quit();
+    });
   }
 });
 app.on('window-all-closed', () => app.quit());

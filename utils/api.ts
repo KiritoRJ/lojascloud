@@ -348,9 +348,11 @@ export class OnlineDB {
   // Verifica limite de usuários e registra sessão preservando created_at da ordem de login
   static async checkAndRegisterSession(tenantId: string, maxUsers: number, deviceId: string, userName: string, deviceInfo?: string) {
     try {
-      // 1. Limpa sessões inativas (mais de 5 minutos sem heartbeat)
+      // 1. Limpa sessões inativas (5 min web/mobile; 45s para desktop Electron fechado à força)
       const fiveMinsAgo = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+      const desktopCutoff = new Date(Date.now() - 45 * 1000).toISOString();
       await supabase.from('active_sessions').delete().eq('tenant_id', tenantId).lt('last_seen', fiveMinsAgo);
+      await supabase.from('active_sessions').delete().eq('tenant_id', tenantId).like('user_name', '%"dsk":true%').lt('last_seen', desktopCutoff);
 
       // 2. Conta as sessões ativas para esta loja
       const { count, error: countError } = await supabase
@@ -383,11 +385,13 @@ export class OnlineDB {
             existingCfg = parsed.cfg;
           } catch (e) {}
         }
+        const isDesktopClient = typeof window !== 'undefined' && Boolean((window as any).lojasCloudDesktop?.isDesktop);
         sessionLabel = JSON.stringify({
           op: userName || 'Operador',
           role: 'colaborador',
           dev: deviceInfo || 'PC',
-          cfg: existingCfg
+          cfg: existingCfg,
+          ...(isDesktopClient ? { dsk: true } : {})
         });
       }
 
@@ -424,9 +428,11 @@ export class OnlineDB {
   // Atualiza o "sinal de vida" da sessão
   static async heartbeatSession(tenantId: string, deviceId: string, maxUsers: number, userName?: string, deviceInfo?: string) {
     try {
-      // Limpa sessões inativas primeiro (mais de 5 minutos)
+      // Limpa sessões inativas primeiro (5 min web/mobile; 45s desktop Electron)
       const fiveMinsAgo = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+      const desktopCutoff = new Date(Date.now() - 45 * 1000).toISOString();
       await supabase.from('active_sessions').delete().eq('tenant_id', tenantId).lt('last_seen', fiveMinsAgo).neq('device_id', deviceId);
+      await supabase.from('active_sessions').delete().eq('tenant_id', tenantId).like('user_name', '%"dsk":true%').lt('last_seen', desktopCutoff).neq('device_id', deviceId);
 
       // Verifica se a nossa sessão ainda existe
       const { data: existing } = await supabase
@@ -449,10 +455,12 @@ export class OnlineDB {
 
          let sessionLabel = userName || 'Operador';
          if (deviceInfo || userName) {
+           const isDesktopClient = typeof window !== 'undefined' && Boolean((window as any).lojasCloudDesktop?.isDesktop);
            sessionLabel = JSON.stringify({
              op: userName || 'Operador',
              role: 'colaborador',
-             dev: deviceInfo || 'PC'
+             dev: deviceInfo || 'PC',
+             ...(isDesktopClient ? { dsk: true } : {})
            });
          }
 
@@ -518,8 +526,9 @@ export class OnlineDB {
     }
 
     try {
-      // 1. Limpa sessões inativas (mais de 4 minutos sem atividade)
+      // 1. Limpa sessões inativas (4 min web/mobile; 45s desktop Electron)
       const cutoff = new Date(Date.now() - 4 * 60 * 1000).toISOString();
+      const desktopCutoff = new Date(Date.now() - 45 * 1000).toISOString();
       try {
         await supabase
           .from('active_sessions')
@@ -527,14 +536,23 @@ export class OnlineDB {
           .eq('tenant_id', tenantId)
           .lt('last_seen', cutoff)
           .neq('device_id', deviceId);
+        await supabase
+          .from('active_sessions')
+          .delete()
+          .eq('tenant_id', tenantId)
+          .like('user_name', '%"dsk":true%')
+          .lt('last_seen', desktopCutoff)
+          .neq('device_id', deviceId);
       } catch (cleanErr) {}
 
       // 2. Prepara rótulo do dispositivo e operador
+      const isDesktopClient = typeof window !== 'undefined' && Boolean((window as any).lojasCloudDesktop?.isDesktop);
       const sessionLabel = JSON.stringify({
         op: operatorName || 'Operador',
         role: operatorRole || 'colaborador',
         dev: deviceInfo || 'PC',
-        cfg: (configuredNumber && configuredNumber > 0) ? configuredNumber : undefined
+        cfg: (configuredNumber && configuredNumber > 0) ? configuredNumber : undefined,
+        ...(isDesktopClient ? { dsk: true } : {})
       });
 
       // 3. Garante que o dispositivo atual está registrado em active_sessions preservando created_at original
@@ -578,7 +596,9 @@ export class OnlineDB {
       const validSessions = (allSessions || []).filter(s => {
         if (s.device_id === deviceId) return true;
         const lastSeenMs = new Date(s.last_seen).getTime();
-        return (nowTime - lastSeenMs) <= 3 * 60 * 1000;
+        const isDsk = typeof s.user_name === 'string' && s.user_name.includes('"dsk":true');
+        const maxAgeMs = isDsk ? 45 * 1000 : 3 * 60 * 1000;
+        return (nowTime - lastSeenMs) <= maxAgeMs;
       });
 
       if (!validSessions.some(s => s.device_id === deviceId)) {

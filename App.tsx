@@ -106,6 +106,17 @@ const App: React.FC = () => {
     printerSize?: 58 | 80;
   } | null>(() => {
     try {
+      const desktop = typeof window !== 'undefined' ? (window as any).lojasCloudDesktop : null;
+      if (desktop?.isDesktop) {
+        const bootId = typeof desktop.bootId === 'string' ? desktop.bootId : '';
+        const prevBootId = localStorage.getItem('lc_desktop_boot_id');
+        if ((bootId && prevBootId !== bootId) || (!bootId && sessionStorage.getItem('lc_desktop_session_active') !== '1')) {
+          localStorage.removeItem('session_pro');
+          localStorage.removeItem('currentUser_pro');
+          localStorage.removeItem('cached_current_reseller');
+          return null;
+        }
+      }
       const storedSession = localStorage.getItem('session_pro');
       const storedUser = localStorage.getItem('currentUser_pro');
       if (storedSession) {
@@ -499,6 +510,18 @@ const App: React.FC = () => {
   useEffect(() => {
     const restoreSession = async () => {
       try {
+        const desktop = typeof window !== 'undefined' ? (window as any).lojasCloudDesktop : null;
+        if (desktop?.isDesktop) {
+          const bootId = typeof desktop.bootId === 'string' ? desktop.bootId : '';
+          const prevBootId = localStorage.getItem('lc_desktop_boot_id');
+          if ((bootId && prevBootId !== bootId) || (!bootId && sessionStorage.getItem('lc_desktop_session_active') !== '1')) {
+            localStorage.removeItem('session_pro');
+            localStorage.removeItem('currentUser_pro');
+            localStorage.removeItem('cached_current_reseller');
+            setSession(null);
+            return;
+          }
+        }
         const storedSession = localStorage.getItem('session_pro');
         const storedUser = localStorage.getItem('currentUser_pro');
         
@@ -912,6 +935,23 @@ const App: React.FC = () => {
   }, [session?.isLoggedIn, session?.tenantId, loadData]);
 
   useEffect(() => {
+    const desktop = typeof window !== 'undefined' ? (window as any).lojasCloudDesktop : null;
+    if (!desktop?.isDesktop) return;
+
+    let deviceId = localStorage.getItem('device_id') || '';
+    if (!deviceId) {
+      deviceId = Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
+      localStorage.setItem('device_id', deviceId);
+    }
+
+    if (session?.isLoggedIn && session?.tenantId) {
+      desktop.setActiveSession?.({ tenantId: session.tenantId, deviceId });
+    } else {
+      desktop.clearActiveSession?.();
+    }
+  }, [session?.isLoggedIn, session?.tenantId]);
+
+  useEffect(() => {
     if (!session?.isLoggedIn || session.type === 'super' || !session.tenantId) return;
 
     const deviceId = localStorage.getItem('device_id') || '';
@@ -919,8 +959,10 @@ const App: React.FC = () => {
     const { deviceInfo } = getDeviceTypeAndName();
     const tenantId = session.tenantId;
     const userName = currentUser?.name;
+    const isDesktopClient = typeof window !== 'undefined' && Boolean((window as any).lojasCloudDesktop?.isDesktop);
+    const heartbeatMs = isDesktopClient ? 15 * 1000 : 2 * 60 * 1000;
 
-    // Dispara sinal de vida imediatamente ao montar a tela para não esperar 2 minutos
+    // Dispara sinal de vida imediatamente ao montar a tela para não esperar o próximo ciclo
     if (navigator.onLine && deviceId) {
       OnlineDB.heartbeatSession(tenantId, deviceId, maxUsers, userName, deviceInfo).then((res) => {
         if (res && res.kicked) {
@@ -937,7 +979,7 @@ const App: React.FC = () => {
         handleLogout();
         alert("Sua sessão foi encerrada porque o limite de acessos simultâneos da loja foi atingido por outro dispositivo.");
       }
-    }, 2 * 60 * 1000); // Heartbeat a cada 2 minutos
+    }, heartbeatMs);
 
     return () => clearInterval(interval);
   }, [session?.isLoggedIn, session?.type, session?.tenantId, session?.maxUsers, currentUser?.name]);

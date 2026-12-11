@@ -16,8 +16,43 @@ const isNativeAndroidWebView =
 
 // No Electron Desktop (Windows), diálogos JS nativos (alert/confirm/prompt) e impressão
 // podem travar o foco de teclado do WebView. Roteia para diálogos nativos e restaura o foco.
+// Também garante que ao abrir a versão PC o usuário precise logar novamente e que sessões
+// remanescentes de fechamento forçado sejam desconectadas imediatamente.
 if (typeof window !== 'undefined' && (window as any).lojasCloudDesktop?.isDesktop) {
   const desktop = (window as any).lojasCloudDesktop;
+  try {
+    const bootId = typeof desktop.bootId === 'string' ? desktop.bootId : '';
+    const prevBootId = localStorage.getItem('lc_desktop_boot_id');
+    const isFreshDesktopLaunch = bootId
+      ? prevBootId !== bootId
+      : sessionStorage.getItem('lc_desktop_session_active') !== '1';
+
+    if (isFreshDesktopLaunch) {
+      try {
+        const rawSession = localStorage.getItem('session_pro');
+        const deviceId = localStorage.getItem('device_id') || '';
+        if (rawSession && deviceId) {
+          const parsed = JSON.parse(rawSession);
+          if (parsed?.tenantId) {
+            fetch('/api/pos/terminal-leave', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ tenantId: parsed.tenantId, machineId: deviceId }),
+              keepalive: true,
+            }).catch(() => {});
+          }
+        }
+      } catch (_) {}
+
+      localStorage.removeItem('session_pro');
+      localStorage.removeItem('currentUser_pro');
+      localStorage.removeItem('cached_current_reseller');
+      if (bootId) {
+        localStorage.setItem('lc_desktop_boot_id', bootId);
+      }
+      sessionStorage.setItem('lc_desktop_session_active', '1');
+    }
+  } catch (_) {}
   const restoreInputFocus = (prevEl: Element | null, hard = false) => {
     try {
       desktop.refocusWindow?.(hard);

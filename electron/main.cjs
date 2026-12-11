@@ -18,6 +18,7 @@ if (!app.requestSingleInstanceLock()) {
 app.on('second-instance', () => {
   if (mainWindow) {
     if (mainWindow.isMinimized()) mainWindow.restore();
+    if (!mainWindow.isFullScreen()) mainWindow.setFullScreen(true);
     mainWindow.focus();
   }
 });
@@ -332,6 +333,8 @@ function createWindow(url) {
     minWidth: 1024,
     minHeight: 640,
     fullscreen: true,
+    fullscreenable: true,
+    autoHideMenuBar: true,
     show: false,
     title: 'Lojas Cloud',
     icon: path.join(__dirname, '..', 'build', 'icon.ico'),
@@ -346,8 +349,15 @@ function createWindow(url) {
   });
   Menu.setApplicationMenu(null); // sem barra de menu (F12 abre DevTools só em desenvolvimento)
   mainWindow.once('ready-to-show', () => {
-    mainWindow.setFullScreen(true);
+    mainWindow.maximize();
     mainWindow.show();
+    mainWindow.setFullScreen(true);
+    mainWindow.focus();
+  });
+  mainWindow.webContents.once('did-finish-load', () => {
+    if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isFullScreen()) {
+      mainWindow.setFullScreen(true);
+    }
   });
   mainWindow.loadURL(url);
 

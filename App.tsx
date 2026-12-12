@@ -1827,7 +1827,7 @@ const App: React.FC = () => {
 
   return (
     <div 
-      className="min-h-screen bg-slate-50 font-sans flex flex-col md:flex-row"
+      className="h-[100dvh] max-h-[100dvh] overflow-hidden bg-slate-50 font-sans flex flex-col md:flex-row"
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
@@ -1968,7 +1968,7 @@ const App: React.FC = () => {
         </div>
       </aside>
 
-      <main className="flex-1 flex flex-col h-[100dvh] overflow-hidden relative">
+      <main className="flex-1 min-h-0 min-w-0 flex flex-col h-full overflow-hidden relative">
         {/* Marca d'água médica e atmosfera clean exclusiva para farmácias */}
         {currentSegment === 'farmacia' && (
           <PharmacyWatermarkBackground />
@@ -2007,7 +2007,7 @@ const App: React.FC = () => {
 
         {/* Mobile Top Header */}
         {!isFullscreen && (
-          <div className="md:hidden flex items-center justify-between bg-white border-b border-slate-100 px-3 py-2 shrink-0 z-20 shadow-sm gap-2">
+          <div className="md:hidden sticky top-0 flex items-center justify-between bg-white border-b border-slate-100 px-3 py-2 shrink-0 z-30 shadow-sm gap-2">
             <div className="flex items-center gap-2 min-w-0 flex-1">
               <button
                 id="tour-mobile-header-menu"
@@ -2162,11 +2162,11 @@ const App: React.FC = () => {
 
         <div 
           id="app-main-scroll-container" 
-          className={`flex-1 max-w-none mx-auto w-full relative z-10 animate-in fade-in duration-700 hide-scrollbar [&::-webkit-scrollbar]:hidden ${
+          className={`flex-1 min-h-0 overscroll-y-contain max-w-none mx-auto w-full relative z-10 animate-in fade-in duration-700 hide-scrollbar [&::-webkit-scrollbar]:hidden ${
             isFullscreen
               ? 'p-0 overflow-hidden w-full h-full flex flex-col min-h-0'
               : activeTab === 'vendas'
-              ? 'overflow-y-auto p-3 pb-28 lg:overflow-hidden lg:p-2 lg:h-full lg:flex lg:flex-col lg:min-h-0'
+              ? 'overflow-hidden p-3 pb-0 lg:p-2 h-full flex flex-col min-h-0'
               : `overflow-y-auto p-4 pt-4 pb-6 md:pt-6 md:pb-4 ${isSidebarCollapsed ? 'md:pl-6' : 'md:pl-6'}`
           }`}
         >
@@ -2192,6 +2192,11 @@ const App: React.FC = () => {
             <CustomersTab 
               customers={customers}
               orders={orders}
+              sales={sales.filter(s => !s.isDeleted)}
+              transactions={transactions.filter(t => !t.isDeleted)}
+              onAddTransaction={async (tx) => {
+                await saveTransactions([tx, ...transactions]);
+              }}
               settings={settings}
               currentUser={currentUser}
               tenantId={session.tenantId || ''}

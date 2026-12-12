@@ -214,19 +214,60 @@ export interface CustomerNote {
   authorName?: string;
 }
 
+export interface CustomerAddressDetails {
+  cep?: string;
+  street?: string;
+  number?: string;
+  complement?: string;
+  neighborhood?: string;
+  city?: string;
+  state?: string;
+  reference?: string;
+}
+
+export type CustomerCreditStatus = 'aprovado' | 'atencao' | 'restrito' | 'bloqueado';
+
+export interface CustomerCreditEntry {
+  id: string;
+  type: 'debt' | 'payment' | 'adjustment';
+  description: string;
+  amount: number;
+  paidAmount?: number;
+  dueDate?: string;
+  paidAt?: string;
+  status: 'open' | 'paid' | 'overdue' | 'renegotiated';
+  paymentMethod?: string;
+  createdAt: string;
+  authorName?: string;
+  linkedOrderId?: string;
+  linkedSaleId?: string;
+}
+
 export interface Customer {
   id: string;
   tenantId?: string;
   name: string;
   phoneNumber: string;
   phone?: string;
+  secondaryPhone?: string;
+  whatsappOptIn?: boolean;
   address?: string;
+  addressDetails?: CustomerAddressDetails;
   document?: string;
   cpf?: string;
   cnpj?: string;
+  rgOrIe?: string;
   email?: string;
+  birthDate?: string;
+  origin?: string;
+  tags?: string[];
   notes?: string;
   notesHistory?: CustomerNote[];
+  creditLimit?: number;
+  creditStatus?: CustomerCreditStatus;
+  manualScoreAdjustment?: number;
+  creditNotes?: string;
+  creditLedger?: CustomerCreditEntry[];
   createdAt: string;
   updatedAt?: string;
   isDeleted?: boolean;

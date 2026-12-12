@@ -88,6 +88,7 @@ const SalesTab: React.FC<Props> = ({
   const [lastCustomerPhone, setLastCustomerPhone] = useState('');
   const [lastAddedProduct, setLastAddedProduct] = useState<Product | null>(null);
   const [layoutMode, setLayoutMode] = useState<'small' | 'medium' | 'list'>(settings.salesLayout || 'small');
+  const [failedPhotoIds, setFailedPhotoIds] = useState<Record<string, boolean>>({});
 
   const [isCancelling, setIsCancelling] = useState<string | null>(null);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
@@ -1583,7 +1584,7 @@ const SalesTab: React.FC<Props> = ({
     <div className={`w-full min-h-0 ${
       isFullscreen 
         ? `${posTheme === 'dark' ? 'bg-slate-950' : 'bg-slate-100'} fixed inset-0 z-[9990] p-2 sm:p-3 w-screen h-[100dvh] flex flex-col overflow-hidden select-none` 
-        : 'flex-1 min-h-0 h-full flex flex-col overflow-hidden pb-28 lg:pb-0'
+        : 'flex-1 min-h-0 h-full flex flex-col overflow-hidden'
     }`}>
       {showHistory ? (
         <div className="flex-1 min-h-0 overflow-y-auto space-y-4 p-2 custom-scrollbar animate-in fade-in slide-in-from-right duration-300">
@@ -1918,132 +1919,237 @@ const SalesTab: React.FC<Props> = ({
             </div>
           </div>
 
-          {/* --- LAYOUT MOBILE (RESTAURADO EXATAMENTE COMO ESTAVA ANTES) --- */}
-          <div className="lg:hidden flex flex-col gap-1.5 flex-1 min-h-0 relative">
-            <div className="flex items-center justify-between px-1">
+          {/* --- LAYOUT MOBILE (CARDS CORRIGIDOS PARA GRADE E LISTA) --- */}
+          <div className="lg:hidden flex flex-col gap-2 flex-1 min-h-0 relative">
+            <div className="flex items-center justify-between px-0.5 shrink-0">
               <div className="flex items-center gap-2">
                 <h2 className="text-sm font-black text-slate-800 uppercase tracking-tighter flex items-center gap-1.5">
                   <ShoppingCart size={16} className="text-emerald-600" /> VENDAS
                 </h2>
-                {/* Botão de escolha de PDV ocultado conforme solicitação do usuário */}
+                <span className="text-[10px] font-bold text-slate-400 tabular-nums">
+                  ({sortedProducts.length})
+                </span>
               </div>
-              <button onClick={() => setShowHistory(true)} className="p-1.5 text-slate-400 bg-white border border-slate-100 rounded-lg active:scale-90 transition-all shadow-sm">
-                <History size={14} />
+              <button
+                type="button"
+                onClick={() => setShowHistory(true)}
+                className="p-2 text-slate-500 hover:text-slate-700 bg-white border border-slate-200 rounded-xl active:scale-90 transition-all shadow-xs"
+                title="Histórico de Vendas"
+              >
+                <History size={15} />
               </button>
             </div>
 
-            <div className="flex items-center gap-1">
-              <div className="relative flex-1">
-                <ScanBarcode className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-300" size={10} />
+            <div className="flex items-center gap-1.5 shrink-0">
+              <div className="relative flex-1 min-w-0">
+                <ScanBarcode className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
                 <input 
                   type="text" 
                   placeholder="BIPAR CÓDIGO OU NOME..." 
-                  className="w-full h-7 pl-7 pr-2 bg-white border border-slate-200 rounded-lg text-[8px] font-black shadow-sm outline-none focus:border-slate-900 transition-all uppercase placeholder:text-slate-300" 
+                  className="w-full h-9 pl-8 pr-2.5 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 shadow-xs outline-none focus:border-emerald-500 transition-all uppercase placeholder:text-slate-400 placeholder:text-[10px]" 
                   value={productSearch} 
                   onChange={(e) => setProductSearch(e.target.value)} 
                 />
               </div>
-              <button onClick={() => startScanner('search')} className="w-7 h-7 bg-slate-900 text-white rounded-lg shadow-lg active:scale-95 shrink-0 flex items-center justify-center">
-                <Search size={12} />
+              <button
+                type="button"
+                onClick={() => startScanner('search')}
+                className="w-9 h-9 bg-slate-900 text-white rounded-xl shadow-xs active:scale-95 shrink-0 flex items-center justify-center"
+                title="Ler código com câmera"
+              >
+                <Search size={15} />
               </button>
-              <button onClick={toggleLayout} className="w-7 h-7 bg-white text-slate-400 hover:text-slate-600 transition-colors rounded-lg shadow-sm active:scale-95 shrink-0 border border-slate-100 flex items-center justify-center">
-                 {layoutMode === 'small' && <Grid size={12} />}
-                 {layoutMode === 'medium' && <LayoutGrid size={12} />}
-                 {layoutMode === 'list' && <Rows size={12} />}
+              <button
+                type="button"
+                onClick={toggleLayout}
+                className="h-9 px-2.5 bg-white text-slate-600 hover:text-slate-900 transition-colors rounded-xl shadow-xs active:scale-95 shrink-0 border border-slate-200 flex items-center gap-1 text-[10px] font-bold uppercase"
+                title="Alternar entre Grade Compacta, Grade Grande e Lista"
+              >
+                {layoutMode === 'small' && <Grid size={14} />}
+                {layoutMode === 'medium' && <LayoutGrid size={14} />}
+                {layoutMode === 'list' && <Rows size={14} />}
+                <span>{layoutMode === 'list' ? 'Lista' : layoutMode === 'small' ? '3x' : '2x'}</span>
               </button>
             </div>
 
-            {/* --- GRID DE VENDAS MOBILE --- */}
-            <div className={`grid gap-1 overflow-y-auto custom-scrollbar pr-1 flex-1 ${
-              layoutMode === 'small' ? 'grid-cols-3 sm:grid-cols-4 md:grid-cols-5' :
-              layoutMode === 'medium' ? 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4' :
-              'grid-cols-1'
-            }`}>
-              {sortedProducts.map(product => {
-                const isTopSeller = topSellers.includes(product.id);
-                return (
-                  <button 
-                    key={product.id} 
-                    onClick={() => addToCart(product)} 
-                    className={`bg-white border overflow-hidden shadow-sm text-left active:scale-95 transition-all flex group ${
-                      layoutMode === 'list' ? 'rounded-lg p-0.5 pr-1 border' : 'rounded-lg border'
-                    } ${
-                      isTopSeller ? 'border-emerald-400 bg-emerald-50/30' : 'border-slate-100'
-                    } ${layoutMode === 'list' ? 'flex-row items-center gap-1.5' : 'flex-col'}`}
-                  >
-                    {/* Imagem */}
-                    <div className={`bg-slate-50 relative overflow-hidden shrink-0 ${
-                      layoutMode === 'list' ? 'w-8 h-8 rounded ml-0.5' : 
-                      layoutMode === 'small' ? 'h-12' : 
-                      'h-18'
-                    }`}>
-                      {product.photo ? (
-                        <img src={product.photo} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" referrerPolicy="no-referrer" />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center text-slate-200"><Package size={layoutMode === 'small' || layoutMode === 'list' ? 10 : 14} /></div>
-                      )}
-                    </div>
+            {/* --- GRID / LISTA DE VENDAS MOBILE --- */}
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-0.5 pb-20">
+              {sortedProducts.length === 0 ? (
+                <div className="h-full min-h-[200px] flex flex-col items-center justify-center text-slate-400 gap-2 py-10 text-center">
+                  <Package size={28} className="text-slate-300" />
+                  <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">Nenhum produto encontrado</p>
+                  <p className="text-[11px] text-slate-400">Tente outro nome ou código de barras</p>
+                </div>
+              ) : (
+                <div className={`grid content-start auto-rows-max ${
+                  layoutMode === 'small' ? 'grid-cols-3 gap-1.5' :
+                  layoutMode === 'medium' ? 'grid-cols-2 gap-2.5' :
+                  'grid-cols-1 gap-2'
+                }`}>
+                  {sortedProducts.map(product => {
+                    const isTopSeller = topSellers.includes(product.id);
+                    const eff = getProductEffectivePrice(product);
+                    const thumbUrl = !failedPhotoIds[product.id]
+                      ? ((product.photo && product.photo.trim()) || (product.additionalPhotos?.[0] && product.additionalPhotos[0].trim()) || '')
+                      : '';
+                    const stockBadgeClass =
+                      product.quantity <= 0 ? 'bg-red-500 text-white' :
+                      product.quantity <= 2 ? 'bg-amber-500 text-white' :
+                      'bg-slate-100 text-slate-700';
 
-                    {/* Conteúdo */}
-                    <div className={`${layoutMode === 'list' ? 'flex-1 flex items-center justify-between pr-0.5 min-w-0' : 'p-1'}`}>
-                      <div className="min-w-0 flex-1 mr-1">
-                        <h3 className={`font-black text-slate-800 uppercase truncate mb-0.5 ${layoutMode === 'small' ? 'text-[5.5px]' : 'text-[7.5px]'}`}>{product.name}</h3>
-                        <div className="flex items-center justify-between gap-1">
-                          {(() => {
-                            const eff = getProductEffectivePrice(product);
-                            return (
-                              <div className="flex items-center gap-1">
-                                <p className={`text-emerald-600 font-black whitespace-nowrap ${layoutMode === 'small' ? 'text-[7px]' : 'text-[8px]'}`}>{formatCurrency(eff)}</p>
-                                {eff < product.salePrice && (
-                                  <span className="text-[6px] text-slate-400 line-through">
-                                    {formatCurrency(product.salePrice)}
-                                  </span>
-                                )}
-                              </div>
-                            );
-                          })()}
-                          <span className={`text-[4.5px] font-black uppercase px-0.5 py-0.5 rounded shrink-0 ${
-                            product.quantity <= 0 ? 'bg-red-500 text-white' : 
-                            product.quantity <= 2 ? 'bg-amber-500 text-white' : 
-                            'bg-slate-900 text-white'
-                          }`}>
-                            Estoque: {product.quantity}
+                    if (layoutMode === 'list') {
+                      return (
+                        <button
+                          type="button"
+                          key={product.id}
+                          onClick={() => addToCart(product)}
+                          className={`w-full bg-white border rounded-xl p-2 flex items-center gap-2.5 text-left shadow-xs active:scale-[0.98] transition-all group ${
+                            isTopSeller ? 'border-emerald-400 bg-emerald-50/30' : 'border-slate-200'
+                          }`}
+                        >
+                          <div className="w-12 h-12 bg-slate-50 rounded-lg border border-slate-100 overflow-hidden shrink-0 flex items-center justify-center">
+                            {thumbUrl ? (
+                              <img
+                                src={thumbUrl}
+                                alt={product.name}
+                                className="w-full h-full object-contain p-0.5"
+                                referrerPolicy="no-referrer"
+                                onError={() => setFailedPhotoIds(prev => (prev[product.id] ? prev : { ...prev, [product.id]: true }))}
+                              />
+                            ) : (
+                              <Package size={18} className="text-slate-300" />
+                            )}
+                          </div>
+
+                          <div className="min-w-0 flex-1">
+                            <h3 className="text-xs font-bold text-slate-800 uppercase truncate leading-tight">
+                              {product.name}
+                            </h3>
+                            <div className="flex items-center gap-1.5 mt-1">
+                              <span className={`text-[9px] font-bold uppercase px-1.5 py-0.5 rounded shrink-0 ${stockBadgeClass}`}>
+                                Est: {product.quantity}
+                              </span>
+                              {product.category && (
+                                <span className="text-[10px] text-slate-400 truncate">
+                                  {product.category}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="shrink-0 flex items-center gap-2">
+                            <div className="text-right">
+                              <p className="text-sm font-black text-emerald-600 tabular-nums whitespace-nowrap leading-tight">
+                                {formatCurrency(eff)}
+                              </p>
+                              {eff < product.salePrice && (
+                                <p className="text-[10px] text-slate-400 line-through tabular-nums leading-tight">
+                                  {formatCurrency(product.salePrice)}
+                                </p>
+                              )}
+                            </div>
+                            <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                              <Plus size={14} />
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    }
+
+                    return (
+                      <button
+                        type="button"
+                        key={product.id}
+                        onClick={() => addToCart(product)}
+                        className={`w-full bg-white border rounded-xl text-left shadow-xs active:scale-95 transition-all flex flex-col justify-between overflow-hidden relative group ${
+                          layoutMode === 'small' ? 'p-1.5' : 'p-2'
+                        } ${
+                          isTopSeller ? 'border-emerald-400 bg-emerald-50/30' : 'border-slate-200'
+                        }`}
+                      >
+                        {isTopSeller && (
+                          <span className="absolute top-1.5 left-1.5 z-10 bg-amber-500 text-slate-950 font-black text-[7px] uppercase px-1 py-0.5 rounded shadow-2xs">
+                            Top
                           </span>
+                        )}
+
+                        <div className={`w-full bg-slate-50 rounded-lg border border-slate-100 relative overflow-hidden shrink-0 flex items-center justify-center ${
+                          layoutMode === 'small' ? 'h-20 mb-1.5' : 'h-28 mb-2'
+                        }`}>
+                          {thumbUrl ? (
+                            <img
+                              src={thumbUrl}
+                              alt={product.name}
+                              className="w-full h-full object-contain p-1 group-hover:scale-105 transition-transform duration-300"
+                              referrerPolicy="no-referrer"
+                              onError={() => setFailedPhotoIds(prev => (prev[product.id] ? prev : { ...prev, [product.id]: true }))}
+                            />
+                          ) : (
+                            <Package size={layoutMode === 'small' ? 20 : 26} className="text-slate-300" />
+                          )}
                         </div>
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
+
+                        <div className="w-full min-w-0 flex flex-col gap-1">
+                          <h3 className={`font-bold text-slate-800 uppercase line-clamp-2 leading-tight ${
+                            layoutMode === 'small' ? 'text-[10px] min-h-[25px]' : 'text-xs min-h-[30px]'
+                          }`}>
+                            {product.name}
+                          </h3>
+                          <div className="flex items-center justify-between gap-1 pt-0.5">
+                            <div className="min-w-0 flex flex-col">
+                              <p className={`text-emerald-600 font-black tabular-nums whitespace-nowrap leading-none ${
+                                layoutMode === 'small' ? 'text-[11px]' : 'text-sm'
+                              }`}>
+                                {formatCurrency(eff)}
+                              </p>
+                              {eff < product.salePrice && (
+                                <span className="text-[9px] text-slate-400 line-through tabular-nums leading-tight">
+                                  {formatCurrency(product.salePrice)}
+                                </span>
+                              )}
+                            </div>
+                            <span className={`font-bold uppercase rounded shrink-0 tabular-nums ${
+                              layoutMode === 'small' ? 'text-[8px] px-1 py-0.5' : 'text-[9px] px-1.5 py-0.5'
+                            } ${stockBadgeClass}`}>
+                              Est: {product.quantity}
+                            </span>
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {/* PERSISTENT BOTTOM CART BAR (Mobile) */}
-            <div className="fixed bottom-[72px] left-0 right-0 px-4 py-1.5 z-40 lg:hidden pointer-events-none">
+            <div className="fixed bottom-3 left-0 right-0 px-3 z-40 lg:hidden pointer-events-none">
               <button 
+                type="button"
                 onClick={() => setShowCartDrawer(true)}
-                className={`w-full h-9 rounded-lg shadow-lg flex items-center justify-between px-3.5 transition-all active:scale-[0.98] pointer-events-auto ${
+                className={`w-full h-11 rounded-xl shadow-lg flex items-center justify-between px-4 transition-all active:scale-[0.98] pointer-events-auto ${
                   cart.length > 0 
-                    ? 'bg-emerald-500 text-white' 
-                    : 'bg-white text-slate-400 border border-slate-100'
+                    ? 'bg-emerald-600 text-white' 
+                    : 'bg-white text-slate-500 border border-slate-200'
                 }`}
               >
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2.5">
                   <div className="relative">
-                    <ShoppingCart size={14} />
+                    <ShoppingCart size={16} />
                     {cart.length > 0 && (
-                      <span className="absolute -top-1 -right-1 bg-red-500 text-white text-[6px] font-black w-3 h-3 rounded-full flex items-center justify-center border border-white">
+                      <span className="absolute -top-1.5 -right-1.5 bg-red-500 text-white text-[9px] font-black w-4 h-4 rounded-full flex items-center justify-center border border-white tabular-nums">
                         {cart.length}
                       </span>
                     )}
                   </div>
                   <div className="text-left">
-                    <p className="text-[6px] font-black uppercase tracking-widest opacity-80 leading-none mb-0.5">Carrinho</p>
-                    <p className="text-[9px] font-black leading-none">{cart.length} {cart.length === 1 ? 'item' : 'itens'}</p>
+                    <p className="text-[8px] font-black uppercase tracking-widest opacity-80 leading-none mb-0.5">Carrinho</p>
+                    <p className="text-xs font-black leading-none tabular-nums">{cart.length} {cart.length === 1 ? 'item' : 'itens'}</p>
                   </div>
                 </div>
                 <div className="text-right">
-                  <p className="text-[6px] font-black uppercase tracking-widest opacity-80 leading-none mb-0.5">Total</p>
-                  <p className="text-xs font-black leading-none">{formatCurrency(finalTotal)}</p>
+                  <p className="text-[8px] font-black uppercase tracking-widest opacity-80 leading-none mb-0.5">Total</p>
+                  <p className="text-sm font-black leading-none tabular-nums">{formatCurrency(finalTotal)}</p>
                 </div>
               </button>
             </div>

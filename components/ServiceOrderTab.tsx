@@ -1639,7 +1639,7 @@ const ServiceOrderTab: React.FC<Props> = ({
     setAuthError(false);
 
     try {
-      const authResult = await OnlineDB.verifyAdminPassword(tenantId, passwordInput);
+      const authResult = await OnlineDB.verifySupervisorOrAdminPassword(tenantId, passwordInput, settings);
       if (authResult.success) {
         onDeleteOrder(orderToDelete);
         setIsAuthModalOpen(false);
@@ -3046,7 +3046,7 @@ const ServiceOrderTab: React.FC<Props> = ({
             <div className="p-8 text-center space-y-4">
               <div className="w-16 h-16 bg-red-100 text-red-600 rounded-full flex items-center justify-center mx-auto mb-2"><AlertTriangle size={32} /></div>
               <h3 className="font-black text-slate-800 uppercase text-sm">Excluir O.S.?</h3>
-              <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">Digite a senha do Administrador para confirmar.</p>
+              <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">Digite a senha do ADM ou Fiscal de Vendas para confirmar.</p>
               <div className="relative">
                 <KeyRound size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" />
                 <input 
@@ -3054,7 +3054,7 @@ const ServiceOrderTab: React.FC<Props> = ({
                   value={passwordInput}
                   onChange={e => setPasswordInput(e.target.value)}
                   onKeyPress={e => e.key === 'Enter' && confirmDeletion()}
-                  placeholder="Senha do ADM"
+                  placeholder="Senha do ADM ou Fiscal"
                   className="w-full pl-10 pr-4 py-3 bg-slate-100 border-2 border-slate-200 rounded-xl font-mono text-sm tracking-widest text-center outline-none focus:ring-2 focus:ring-red-500"
                 />
                 {authError && <Lock size={16} className="absolute right-4 top-1/2 -translate-y-1/2 text-red-500" />}

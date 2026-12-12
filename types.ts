@@ -120,7 +120,9 @@ export interface User {
   role: 'admin' | 'colaborador' | 'super' | 'reseller';
   password?: string;
   photo: string | null;
-  specialty?: 'Vendedor' | 'Técnico' | 'Outros';
+  specialty?: 'Vendedor' | 'Técnico' | 'Fiscal de Vendas' | 'Outros' | string;
+  isSalesSupervisor?: boolean;
+  supervisorPasswordHash?: string;
   tenantId?: string;
   allowedTabs?: CollaboratorTabsMap;
 }
@@ -620,10 +622,11 @@ export interface Employee {
   };
   pixKey?: string;
   pixKeyType?: 'cpf' | 'email' | 'phone' | 'random';
-  role: 'tecnico' | 'vendedor' | 'atendente' | 'gerente' | 'administrador';
+  role: 'tecnico' | 'vendedor' | 'atendente' | 'gerente' | 'fiscal_vendas' | 'administrador';
   status: 'active' | 'inactive';
   admissionDate: string;
   photoUrl?: string;
+  supervisorPasswordHash?: string;
   salaryBase: number;
   // Commission Settings
   commissionType: 'sales_percent' | 'profit_percent' | 'mixed';
@@ -636,6 +639,7 @@ export interface Employee {
     view_finance: boolean;
     edit_price: boolean;
     cancel_sale: boolean;
+    supervisor_auth?: boolean;
     tabs?: CollaboratorTabsMap;
   };
 }

@@ -214,7 +214,7 @@ export const SpotlightTour: React.FC<SpotlightTourProps> = ({
       */}
       {!isCompletedState ? (
         <div 
-          className="fixed bottom-3 left-3 right-3 sm:left-1/2 sm:-translate-x-1/2 sm:w-full sm:max-w-md z-[10000] bg-slate-900/95 backdrop-blur-xl text-white rounded-2xl p-3 shadow-2xl border border-slate-700/60 animate-in slide-in-from-bottom-3 duration-300"
+          className="fixed bottom-[84px] md:bottom-3 left-3 right-3 sm:left-1/2 sm:-translate-x-1/2 sm:w-full sm:max-w-md z-[10000] bg-slate-900/95 backdrop-blur-xl text-white rounded-2xl p-3 shadow-2xl border border-slate-700/60 animate-in slide-in-from-bottom-3 duration-300"
         >
           <div className="flex items-center justify-between gap-2 mb-1.5">
             {/* Ícone e Título */}

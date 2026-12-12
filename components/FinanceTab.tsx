@@ -647,7 +647,7 @@ const FinanceTab: React.FC<Props> = ({ orders, sales, products, transactions, se
       type: 'cancel_sale',
       targetSale: sale,
       title: 'Cancelar Venda',
-      subtitle: 'Confirmação com Senha Administrativa',
+      subtitle: 'Senha do ADM ou Fiscal de Vendas',
       description: `Venda #${sale.transactionId || sale.id.substring(0, 8)} - ${sale.productName}`,
       amount: sale.finalPrice
     });
@@ -662,7 +662,7 @@ const FinanceTab: React.FC<Props> = ({ orders, sales, products, transactions, se
       type: 'delete_account',
       targetAccount: account,
       title: isPayable ? 'Excluir Conta a Pagar' : 'Excluir Conta a Receber',
-      subtitle: 'Confirmação com Senha Administrativa',
+      subtitle: 'Senha do ADM ou Fiscal de Vendas',
       description: account.description,
       amount: account.amount
     });
@@ -676,7 +676,7 @@ const FinanceTab: React.FC<Props> = ({ orders, sales, products, transactions, se
       type: 'delete_transaction',
       targetTransactionId: id,
       title: 'Excluir Lançamento',
-      subtitle: 'Confirmação com Senha Administrativa',
+      subtitle: 'Senha do ADM ou Fiscal de Vendas',
       description: description || 'Lançamento financeiro',
       amount: amount
     });
@@ -691,7 +691,7 @@ const FinanceTab: React.FC<Props> = ({ orders, sales, products, transactions, se
     setAuthError(false);
 
     try {
-      const authResult = await OnlineDB.verifyAdminPassword(tenantId, passwordInput);
+      const authResult = await OnlineDB.verifySupervisorOrAdminPassword(tenantId, passwordInput, settings);
       if (authResult.success) {
         setIsAuthModalOpen(false);
 

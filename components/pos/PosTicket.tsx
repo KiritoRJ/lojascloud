@@ -1,5 +1,5 @@
 import React from 'react';
-import { Receipt, Trash2, Plus, Minus, CreditCard, AlertTriangle, TrendingUp, Sparkles, Package } from 'lucide-react';
+import { Receipt, Trash2, Plus, Minus, CreditCard, AlertTriangle, TrendingUp, Sparkles, Package, Tag } from 'lucide-react';
 import { Product } from '../../types';
 import { formatCurrency, getProductEffectivePrice } from '../../utils';
 
@@ -32,6 +32,7 @@ interface PosTicketProps {
   terminalName?: string;
   selectedCartIndex?: number;
   onSelectCartIndex?: (index: number) => void;
+  onEditItemPrice?: (product: Product) => void;
 }
 
 export const PosTicket: React.FC<PosTicketProps> = ({
@@ -57,7 +58,8 @@ export const PosTicket: React.FC<PosTicketProps> = ({
   terminalNumber,
   terminalName,
   selectedCartIndex = 0,
-  onSelectCartIndex
+  onSelectCartIndex,
+  onEditItemPrice
 }) => {
   const isDark = theme === 'dark';
 
@@ -192,6 +194,20 @@ export const PosTicket: React.FC<PosTicketProps> = ({
                     )}
                   </span>
                   <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                    {onEditItemPrice && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSelectCartIndex?.(index);
+                          onEditItemPrice(item.product);
+                        }}
+                        className="px-1.5 h-5 flex items-center justify-center gap-0.5 bg-amber-50 hover:bg-amber-100 text-amber-700 rounded border border-amber-200 font-bold text-[8px] uppercase transition-colors active:scale-90 cursor-pointer mr-0.5"
+                        title="Alterar preço deste produto (Fiscal de Vendas / ADM)"
+                      >
+                        <Tag size={9} />
+                        <span>Preço</span>
+                      </button>
+                    )}
                     <button 
                       type="button"
                       onClick={() => {

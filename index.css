@@ -65,3 +65,48 @@ input, textarea, select, [contenteditable="true"] {
   user-select: text;
   -webkit-user-select: text;
 }
+
+/* Mantém modais centrais no mobile estritamente entre o topo fixo e o menu inferior fixo */
+@media (max-width: 767px) {
+  html[data-mobile-shell="true"] .fixed.inset-0.items-center,
+  html[data-mobile-shell="true"] .fixed.inset-0.justify-center,
+  html[data-mobile-shell="true"] .fixed.inset-0.md\:justify-center,
+  html[data-mobile-shell="true"] .fixed.inset-0.justify-end,
+  html[data-mobile-shell="true"] .fixed.inset-0.bg-slate-950,
+  html[data-mobile-shell="true"] .fixed.inset-0.bg-slate-950\/60,
+  html[data-mobile-shell="true"] .fixed.inset-0.bg-black {
+    top: var(--mobile-modal-top, 53px) !important;
+    bottom: var(--mobile-modal-bottom, 61px) !important;
+    left: 0 !important;
+    right: 0 !important;
+    height: auto !important;
+    max-height: none !important;
+    padding-top: 0.5rem !important;
+    padding-bottom: 0.5rem !important;
+  }
+
+  html[data-mobile-shell="true"] .fixed.inset-0.items-end,
+  html[data-mobile-shell="true"] .fixed.inset-0.bg-slate-950\/60,
+  html[data-mobile-shell="true"] .fixed.inset-0[data-mobile-more-sheet="true"] {
+    padding-bottom: 0 !important;
+  }
+
+  html[data-mobile-shell="true"] .fixed.inset-0.flex-col.justify-end:not([data-mobile-more-sheet="true"]) {
+    justify-content: center !important;
+  }
+
+  html[data-mobile-shell="true"] .fixed.inset-0.items-center > div:not(.absolute),
+  html[data-mobile-shell="true"] .fixed.inset-0.justify-center > div:not(.absolute),
+  html[data-mobile-shell="true"] .fixed.inset-0.md\:justify-center > div:not(.absolute),
+  html[data-mobile-shell="true"] .fixed.inset-0.justify-end > div:not(.absolute),
+  html[data-mobile-shell="true"] .fixed.inset-0.bg-slate-950\/60 > div {
+    max-height: 100% !important;
+  }
+
+  html[data-mobile-shell="true"] .fixed.inset-0.items-center > div:not(.absolute):not(.overflow-hidden),
+  html[data-mobile-shell="true"] .fixed.inset-0.justify-center > div:not(.absolute):not(.overflow-hidden),
+  html[data-mobile-shell="true"] .fixed.inset-0.md\:justify-center > div:not(.absolute):not(.overflow-hidden),
+  html[data-mobile-shell="true"] .fixed.inset-0.justify-end > div:not(.absolute):not(.overflow-hidden) {
+    overflow-y: auto;
+  }
+}

@@ -1,13 +1,15 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import bcrypt from 'bcryptjs';
 import { 
   User, Plus, Edit2, Trash2, DollarSign, TrendingUp, Award, Shield, Save, X, Search, 
   ChevronRight, Briefcase, Percent, BarChart3, PieChart, Settings, Target, Zap, Filter, 
   CheckCircle2, AlertCircle, Users, Menu, FileText, Eye, EyeOff, Copy, Check, Calendar,
-  Clock, HelpCircle, ArrowUpRight, Wrench, Smartphone, Tag, RefreshCw, Layout
+  Clock, HelpCircle, ArrowUpRight, Wrench, Smartphone, Tag, RefreshCw, Layout, KeyRound
 } from 'lucide-react';
 import { OnlineDB, supabase } from '../utils/api';
+import { OfflineSync } from '../utils/offlineSync';
 import { DEFAULT_COLLABORATOR_TABS, getCollaboratorTabOptionsForStore, resolveCollaboratorTabs } from '../utils/collaboratorTabs';
-import { Employee, CommissionRule, CommissionLog, GoalTier, Product, Sale, ServiceOrder, User as UserType, EnabledFeatures, BusinessSegment } from '../types';
+import { AppSettings, Employee, CommissionRule, CommissionLog, GoalTier, Product, Sale, ServiceOrder, User as UserType, EnabledFeatures, BusinessSegment } from '../types';
 import { formatCurrency, formatDate, formatDateTime } from '../utils';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, ResponsiveContainer, Tooltip as RechartsTooltip, Cell } from 'recharts';
 import jsPDF from 'jspdf';
@@ -26,6 +28,8 @@ interface Props {
   currentUser?: UserType | null;
   enabledFeatures?: EnabledFeatures;
   businessSegment?: BusinessSegment;
+  settings?: AppSettings;
+  onUpdateSettings?: (settings: AppSettings) => Promise<void>;
 }
 
 interface UnifiedCommissionEntry {
@@ -52,7 +56,9 @@ export const EmployeeManagementTab: React.FC<Props> = ({
   products = [], 
   currentUser,
   enabledFeatures,
-  businessSegment
+  businessSegment,
+  settings,
+  onUpdateSettings
 }) => {
   const [activeTab, setActiveTab] = useState<'dashboard' | 'employees' | 'commissions' | 'rules'>('dashboard');
   const [employees, setEmployees] = useState<Employee[]>([]);
@@ -84,6 +90,7 @@ export const EmployeeManagementTab: React.FC<Props> = ({
   const [editingRule, setEditingRule] = useState<CommissionRule | null>(null);
   const [editingGoal, setEditingGoal] = useState<GoalTier | null>(null);
   const [visibleItemsCount, setVisibleItemsCount] = useState(15);
+  const [supervisorPasswordInput, setSupervisorPasswordInput] = useState('');
 
   // Form State: Funcionário / Colaborador
   const [employeeFormData, setEmployeeFormData] = useState<Partial<Employee>>({
@@ -494,14 +501,31 @@ export const EmployeeManagementTab: React.FC<Props> = ({
       return;
     }
 
+    const isFiscalVendas = employeeFormData.role === 'fiscal_vendas';
+    const cleanPassword = supervisorPasswordInput.trim();
+    const linkedUserId = editingEmployee?.userId || employeeFormData.userId || ('USR_' + Math.random().toString(36).substr(2, 6).toUpperCase());
+    const existingSettingsUser = settings?.users?.find(u => u.id === linkedUserId);
+    const existingHash = editingEmployee?.supervisorPasswordHash || existingSettingsUser?.supervisorPasswordHash;
+
+    if (isFiscalVendas && !editingEmployee && !cleanPassword) {
+      showToast('Defina a senha de autorização do Fiscal de Vendas.', 'error');
+      return;
+    }
+
     setIsSaving(true);
     try {
       const resolvedTabs = resolveCollaboratorTabs(employeeFormData.permissions?.tabs);
+      const supervisorPasswordHash = cleanPassword
+        ? bcrypt.hashSync(cleanPassword, 10)
+        : existingHash;
+
       const payload: any = {
         ...employeeFormData,
         id: editingEmployee ? editingEmployee.id : `emp_${Date.now()}_${Math.random().toString(36).substr(2, 4)}`,
+        userId: linkedUserId,
         tenantId,
         name: employeeFormData.name.trim(),
+        supervisorPasswordHash: isFiscalVendas ? supervisorPasswordHash : undefined,
         salaryBase: Number(employeeFormData.salaryBase) || 0,
         defaultCommissionPercent: Number(employeeFormData.defaultCommissionPercent) || 0,
         serviceCommissionPercent: Number(employeeFormData.serviceCommissionPercent) || 0,
@@ -510,17 +534,63 @@ export const EmployeeManagementTab: React.FC<Props> = ({
           open_os: employeeFormData.permissions?.open_os ?? true,
           sell: employeeFormData.permissions?.sell ?? true,
           view_finance: employeeFormData.permissions?.view_finance ?? false,
-          edit_price: employeeFormData.permissions?.edit_price ?? false,
-          cancel_sale: employeeFormData.permissions?.cancel_sale ?? false,
+          edit_price: isFiscalVendas ? true : (employeeFormData.permissions?.edit_price ?? false),
+          cancel_sale: isFiscalVendas ? true : (employeeFormData.permissions?.cancel_sale ?? false),
+          supervisor_auth: isFiscalVendas,
           tabs: resolvedTabs
         }
       };
 
       const res = await OnlineDB.upsertEmployee(tenantId, payload);
       if (res.success) {
+        if (isFiscalVendas || cleanPassword || existingSettingsUser) {
+          const userForServer: UserType = {
+            id: linkedUserId,
+            name: employeeFormData.name.trim(),
+            username: existingSettingsUser?.username,
+            role: 'colaborador',
+            password: cleanPassword || existingHash || undefined,
+            photo: existingSettingsUser?.photo || employeeFormData.photoUrl || null,
+            specialty: isFiscalVendas ? 'Fiscal de Vendas' : (employeeFormData.role === 'tecnico' ? 'Técnico' : 'Vendedor'),
+            isSalesSupervisor: isFiscalVendas,
+            supervisorPasswordHash: isFiscalVendas ? supervisorPasswordHash : undefined,
+            tenantId,
+            allowedTabs: resolvedTabs
+          };
+          const userRes = await OnlineDB.upsertUser(tenantId, settings?.storeName || 'Loja', userForServer);
+          const storedUser: UserType = {
+            id: linkedUserId,
+            name: employeeFormData.name.trim(),
+            username: userRes?.username || existingSettingsUser?.username,
+            role: 'colaborador',
+            photo: existingSettingsUser?.photo || employeeFormData.photoUrl || null,
+            specialty: isFiscalVendas ? 'Fiscal de Vendas' : (employeeFormData.role === 'tecnico' ? 'Técnico' : 'Vendedor'),
+            isSalesSupervisor: isFiscalVendas,
+            supervisorPasswordHash: isFiscalVendas ? supervisorPasswordHash : undefined,
+            tenantId,
+            allowedTabs: resolvedTabs
+          };
+          await OfflineSync.saveUser(tenantId, storedUser);
+          if (settings && onUpdateSettings) {
+            const existsInList = (settings.users || []).some(u => u.id === linkedUserId);
+            const nextUsers = existsInList
+              ? settings.users.map(u => (u.id === linkedUserId ? storedUser : u))
+              : [...(settings.users || []), storedUser];
+            await onUpdateSettings({
+              ...settings,
+              users: nextUsers,
+              collaboratorTabs: {
+                ...(settings.collaboratorTabs || {}),
+                [linkedUserId]: resolvedTabs
+              }
+            });
+          }
+        }
+
         showToast(editingEmployee ? 'Colaborador atualizado com sucesso!' : 'Novo colaborador cadastrado com sucesso!');
         setIsEmployeeModalOpen(false);
         setEditingEmployee(null);
+        setSupervisorPasswordInput('');
         await loadData();
       } else {
         showToast(res.message || 'Erro ao salvar colaborador.', 'error');
@@ -685,6 +755,7 @@ export const EmployeeManagementTab: React.FC<Props> = ({
 
   const openNewEmployeeModal = () => {
     setEditingEmployee(null);
+    setSupervisorPasswordInput('');
     setEmployeeFormData({
       name: '',
       email: '',
@@ -706,6 +777,7 @@ export const EmployeeManagementTab: React.FC<Props> = ({
 
   const openEditEmployeeModal = (emp: Employee) => {
     setEditingEmployee(emp);
+    setSupervisorPasswordInput('');
     setEmployeeFormData({
       ...emp,
       defaultCommissionPercent: emp.defaultCommissionPercent ?? 5,
@@ -718,6 +790,7 @@ export const EmployeeManagementTab: React.FC<Props> = ({
         view_finance: emp.permissions?.view_finance ?? false,
         edit_price: emp.permissions?.edit_price ?? false,
         cancel_sale: emp.permissions?.cancel_sale ?? false,
+        supervisor_auth: emp.permissions?.supervisor_auth ?? emp.role === 'fiscal_vendas',
         tabs: resolveCollaboratorTabs(emp.permissions?.tabs)
       }
     });
@@ -1176,11 +1249,12 @@ export const EmployeeManagementTab: React.FC<Props> = ({
                         <div>
                           <h3 className="text-sm font-black text-slate-900 uppercase tracking-tight">{emp.name}</h3>
                           <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded-full inline-block mt-0.5 ${
+                            emp.role === 'fiscal_vendas' ? 'bg-emerald-100 text-emerald-800' :
                             emp.role === 'tecnico' ? 'bg-amber-100 text-amber-800' :
                             emp.role === 'gerente' ? 'bg-purple-100 text-purple-800' :
                             'bg-blue-100 text-blue-800'
                           }`}>
-                            {emp.role}
+                            {emp.role === 'fiscal_vendas' ? 'Fiscal de Vendas' : emp.role}
                           </span>
                         </div>
                       </div>
@@ -1652,15 +1726,68 @@ export const EmployeeManagementTab: React.FC<Props> = ({
                   <label className="text-[10px] font-black uppercase text-slate-500 block">Cargo / Função *</label>
                   <select
                     value={employeeFormData.role || 'vendedor'}
-                    onChange={(e) => setEmployeeFormData({ ...employeeFormData, role: e.target.value as any })}
+                    onChange={(e) => {
+                      const nextRole = e.target.value as any;
+                      const isFiscal = nextRole === 'fiscal_vendas';
+                      setEmployeeFormData({
+                        ...employeeFormData,
+                        role: nextRole,
+                        permissions: {
+                          ...employeeFormData.permissions,
+                          open_os: employeeFormData.permissions?.open_os ?? true,
+                          sell: employeeFormData.permissions?.sell ?? true,
+                          view_finance: employeeFormData.permissions?.view_finance ?? false,
+                          edit_price: isFiscal ? true : (employeeFormData.permissions?.edit_price ?? false),
+                          cancel_sale: isFiscal ? true : (employeeFormData.permissions?.cancel_sale ?? false),
+                          supervisor_auth: isFiscal,
+                          tabs: employeeFormData.permissions?.tabs
+                        }
+                      });
+                    }}
                     className="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs font-bold text-slate-800 outline-none focus:border-blue-500 cursor-pointer"
                   >
                     <option value="vendedor">Vendedor(a)</option>
                     <option value="tecnico">Técnico(a)</option>
                     <option value="atendente">Atendente</option>
                     <option value="gerente">Gerente</option>
+                    <option value="fiscal_vendas">Fiscal de Vendas</option>
                   </select>
                 </div>
+              </div>
+
+              {/* Senha do Fiscal de Vendas */}
+              <div className={`p-3.5 rounded-2xl border space-y-2 ${
+                employeeFormData.role === 'fiscal_vendas'
+                  ? 'bg-emerald-50/70 border-emerald-200'
+                  : 'bg-slate-50 border-slate-200'
+              }`}>
+                <div className="flex items-center justify-between gap-2">
+                  <label className={`text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5 ${
+                    employeeFormData.role === 'fiscal_vendas' ? 'text-emerald-800' : 'text-slate-600'
+                  }`}>
+                    <KeyRound size={13} />
+                    {employeeFormData.role === 'fiscal_vendas'
+                      ? (editingEmployee ? 'Senha do Fiscal de Vendas (Opcional)' : 'Senha do Fiscal de Vendas *')
+                      : 'Senha de Acesso do Colaborador (Opcional)'}
+                  </label>
+                  {employeeFormData.role === 'fiscal_vendas' && (
+                    <span className="text-[8px] font-black uppercase px-2 py-0.5 rounded-md bg-emerald-600 text-white">
+                      Autorizador
+                    </span>
+                  )}
+                </div>
+                <input
+                  type="password"
+                  value={supervisorPasswordInput}
+                  onChange={(e) => setSupervisorPasswordInput(e.target.value)}
+                  placeholder={editingEmployee ? 'Deixe em branco para manter a senha atual' : 'Digite a senha de autorização'}
+                  className="w-full bg-white border border-slate-200 rounded-xl p-2.5 text-xs font-bold text-slate-800 outline-none focus:border-emerald-500"
+                />
+                {employeeFormData.role === 'fiscal_vendas' && (
+                  <p className="text-[10px] text-emerald-800 font-medium leading-snug">
+                    Esta senha permite autorizar a exclusão de itens do sistema, alteração de produtos no estoque e alteração de preço direto no carrinho de vendas.
+                  </p>
+                )}
               </div>
 
               {/* Comissões */}

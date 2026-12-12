@@ -1,7 +1,9 @@
 
 import { createClient } from '@supabase/supabase-js';
+import bcrypt from 'bcryptjs';
 import { Customer, ServiceOrder, PosTerminalInfo, AppSettings, BusinessSegment } from '../types';
 import { OfflineAuth } from './offlineAuth';
+import { db } from './localDb';
 
 const SUPABASE_URL = (typeof process !== 'undefined' && process.env?.VITE_SUPABASE_URL) || (import.meta as any).env?.VITE_SUPABASE_URL || 'https://lawcmqsjhwuhogsukhbf.supabase.co';
 const SUPABASE_KEY = (typeof process !== 'undefined' && process.env?.VITE_SUPABASE_ANON_KEY) || (import.meta as any).env?.VITE_SUPABASE_ANON_KEY || 'sb_publishable_c2wQfanSj96FRWqoCq9KIw_2FhxuRBv';
@@ -829,6 +831,96 @@ export class OnlineDB {
       return await OfflineAuth.verifyOfflineAdminPassword(tenantId, passwordPlain);
     } catch (err) {
       return await OfflineAuth.verifyOfflineAdminPassword(tenantId, passwordPlain);
+    }
+  }
+
+  // Verifica a senha do Administrador OU do Fiscal de Vendas (online + offline/local fallback)
+  static async verifySupervisorOrAdminPassword(
+    tenantId: string,
+    passwordPlain: string,
+    settings?: AppSettings | null
+  ): Promise<{ success: boolean; isFiscalSupervisor?: boolean; isStoreAdmin?: boolean; authorizedBy?: string; message?: string }> {
+    const clean = (passwordPlain || '').trim();
+    if (!clean) return { success: false, message: 'Senha não informada.' };
+
+    // 1. Checagem local rápida para Fiscal de Vendas cadastrado em settings.users ou db.users
+    const checkUserSupervisorMatch = (u: any): boolean => {
+      if (!u) return false;
+      const isSupervisor = Boolean(
+        u.isSalesSupervisor ||
+        u.specialty === 'Fiscal de Vendas' ||
+        u.role === 'fiscal_vendas'
+      );
+      if (!isSupervisor) return false;
+      const hash = u.supervisorPasswordHash || '';
+      if (hash && (hash.startsWith('$2a$') || hash.startsWith('$2b$'))) {
+        try {
+          if (bcrypt.compareSync(clean, hash)) return true;
+        } catch {}
+      }
+      if (u.password) {
+        if (String(u.password).startsWith('$2a$') || String(u.password).startsWith('$2b$')) {
+          try {
+            if (bcrypt.compareSync(clean, u.password)) return true;
+          } catch {}
+        } else if (String(u.password).trim() === clean) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    if (Array.isArray(settings?.users)) {
+      for (const u of settings.users) {
+        if (checkUserSupervisorMatch(u)) {
+          return { success: true, isFiscalSupervisor: true, authorizedBy: u.name || 'Fiscal de Vendas' };
+        }
+      }
+    }
+
+    try {
+      const localUsers = tenantId ? await db.users.where('tenantId').equals(tenantId).toArray() : [];
+      for (const lu of localUsers) {
+        if (checkUserSupervisorMatch(lu)) {
+          return { success: true, isFiscalSupervisor: true, authorizedBy: lu.name || 'Fiscal de Vendas' };
+        }
+      }
+    } catch {}
+
+    // 2. Checagem local de Admin (caso settings tenha senha ou admin offline)
+    const adminUser = settings?.users?.find((u: any) => u.role === 'admin');
+    if (adminUser?.password) {
+      if (String(adminUser.password).startsWith('$2a$') || String(adminUser.password).startsWith('$2b$')) {
+        try {
+          if (bcrypt.compareSync(clean, adminUser.password)) {
+            return { success: true, isStoreAdmin: true, authorizedBy: adminUser.name || 'Administrador' };
+          }
+        } catch {}
+      } else if (String(adminUser.password).trim() === clean) {
+        return { success: true, isStoreAdmin: true, authorizedBy: adminUser.name || 'Administrador' };
+      }
+    }
+
+    // 3. Se offline, usa OfflineAuth
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      return await OfflineAuth.verifyOfflineAdminPassword(tenantId, clean);
+    }
+
+    // 4. Online: valida via servidor (Admin, Fiscal de Vendas no banco ou Super ADM)
+    try {
+      const response = await fetch('/api/auth/verify-admin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tenantId, password: clean, allowFiscalSupervisor: true })
+      });
+      const data = await response.json();
+      if (data && data.success) return data;
+      if (data && data.success === false && data.message !== 'Erro ao conectar com o servidor.') {
+        return data;
+      }
+      return await OfflineAuth.verifyOfflineAdminPassword(tenantId, clean);
+    } catch {
+      return await OfflineAuth.verifyOfflineAdminPassword(tenantId, clean);
     }
   }
 

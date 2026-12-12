@@ -148,27 +148,57 @@ export default async function handler(req: any, res: any) {
 
   // 2. ACTION: VERIFY-ADMIN
   if (action === 'verify-admin') {
-    const { tenantId, password } = req.body || {};
+    const { tenantId, password, allowFiscalSupervisor } = req.body || {};
 
     try {
       const cleanPassword = String(password || '').trim();
+      if (!cleanPassword) {
+        return res.status(400).json({ success: false, message: 'Senha não informada.' });
+      }
 
       // 1. Tenta validar com a senha do admin da loja
       if (tenantId) {
         const { data: storeAdmin } = await supabase
           .from('users')
-          .select('password')
+          .select('password, name')
           .eq('tenant_id', tenantId)
           .eq('role', 'admin')
           .maybeSingle();
 
         if (storeAdmin && storeAdmin.password) {
           const isMatch = await comparePassword(cleanPassword, storeAdmin.password);
-          if (isMatch) return res.status(200).json({ success: true, isStoreAdmin: true });
+          if (isMatch) return res.status(200).json({ success: true, isStoreAdmin: true, authorizedBy: storeAdmin.name || 'Administrador' });
         }
       }
 
-      // 2. Senha Mestra do Super Admin (role = 'super'):
+      // 2. Se permitido para a operação, valida senha de Fiscal de Vendas da loja
+      if (tenantId && allowFiscalSupervisor) {
+        const { data: fiscalUsers } = await supabase
+          .from('users')
+          .select('id, name, password, specialty, role')
+          .eq('tenant_id', tenantId)
+          .neq('role', 'deleted');
+
+        if (Array.isArray(fiscalUsers)) {
+          for (const fu of fiscalUsers) {
+            const isSupervisor =
+              fu.specialty === 'Fiscal de Vendas' ||
+              fu.role === 'fiscal_vendas';
+            if (isSupervisor && fu.password) {
+              const isFiscalMatch = await comparePassword(cleanPassword, fu.password);
+              if (isFiscalMatch) {
+                return res.status(200).json({
+                  success: true,
+                  isFiscalSupervisor: true,
+                  authorizedBy: fu.name || 'Fiscal de Vendas'
+                });
+              }
+            }
+          }
+        }
+      }
+
+      // 3. Senha Mestra do Super Admin (role = 'super'):
       const { data: superAdmin } = await supabase
         .from('users')
         .select('password')
@@ -178,11 +208,16 @@ export default async function handler(req: any, res: any) {
       if (superAdmin && superAdmin.password) {
         const isSuperMatch = await comparePassword(cleanPassword, superAdmin.password);
         if (isSuperMatch) {
-          return res.status(200).json({ success: true, isSuperAdmin: true });
+          return res.status(200).json({ success: true, isSuperAdmin: true, authorizedBy: 'Super ADM' });
         }
       }
 
-      return res.status(401).json({ success: false, message: 'Senha de administrador ou Super ADM incorreta.' });
+      return res.status(401).json({
+        success: false,
+        message: allowFiscalSupervisor
+          ? 'Senha do Administrador ou Fiscal de Vendas incorreta.'
+          : 'Senha de administrador ou Super ADM incorreta.'
+      });
     } catch (err: any) {
       console.error('Verify admin error:', err);
       return res.status(500).json({ success: false, message: 'Erro ao verificar senha.' });

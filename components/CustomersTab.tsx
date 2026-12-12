@@ -10,6 +10,7 @@ import {
   EyeOff,
   LayoutGrid,
   List,
+  Loader2,
   MapPin,
   MessageSquare,
   Phone,
@@ -23,6 +24,7 @@ import {
   UserPlus,
   Users,
   X,
+  KeyRound,
 } from 'lucide-react';
 import {
   AppSettings,
@@ -33,6 +35,7 @@ import {
   User,
 } from '../types';
 import { formatCurrency, getWhatsAppDirectUrl } from '../utils';
+import { OnlineDB } from '../utils/api';
 import {
   calculateCustomerCreditScore,
   CustomerCreditScoreResult,
@@ -118,6 +121,9 @@ export const CustomersTab: React.FC<Props> = ({
   const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null);
   const [selectedProfileId, setSelectedProfileId] = useState<string | null>(null);
   const [customerToDelete, setCustomerToDelete] = useState<Customer | null>(null);
+  const [deleteAuthPassword, setDeleteAuthPassword] = useState('');
+  const [deleteAuthError, setDeleteAuthError] = useState(false);
+  const [isVerifyingDelete, setIsVerifyingDelete] = useState(false);
   const [isAdvancedModalOpen, setIsAdvancedModalOpen] = useState(false);
   const [broadcastCustomer, setBroadcastCustomer] = useState<{
     customer: Customer;
@@ -1009,7 +1015,7 @@ export const CustomersTab: React.FC<Props> = ({
         onDeleteCustomer={onDeleteCustomer}
       />
 
-      {/* Modal de Confirmação de Exclusão */}
+      {/* Modal de Confirmação de Exclusão com Senha (ADM ou Fiscal de Vendas) */}
       {customerToDelete && (
         <div className="fixed inset-0 bg-slate-950/75 z-50 flex items-center justify-center p-4 backdrop-blur-xs">
           <div className="bg-white w-full max-w-sm rounded-2xl p-6 shadow-2xl border border-slate-200 text-center space-y-4">
@@ -1020,28 +1026,64 @@ export const CustomersTab: React.FC<Props> = ({
               <h3 className="text-base font-semibold text-slate-900">Excluir Cliente?</h3>
               <p className="text-xs text-slate-500 mt-1">
                 Tem certeza que deseja remover <strong>{customerToDelete.name}</strong>? As Ordens
-                de Serviço existentes permanecerão salvas.
+                de Serviço existentes permanecerão salvas. Digite a senha do ADM ou Fiscal de Vendas.
               </p>
             </div>
-            <div className="flex gap-2 pt-2">
+            <div className={`flex items-center gap-2 bg-slate-50 border rounded-xl px-3 py-2.5 ${deleteAuthError ? 'border-red-500 bg-red-50' : 'border-slate-200'}`}>
+              <KeyRound size={15} className="text-slate-400 shrink-0" />
+              <input
+                type="password"
+                autoFocus
+                value={deleteAuthPassword}
+                onChange={(e) => setDeleteAuthPassword(e.target.value)}
+                placeholder="Senha do ADM ou Fiscal"
+                className="bg-transparent w-full text-xs font-semibold text-slate-800 outline-none text-center"
+              />
+            </div>
+            {deleteAuthError && (
+              <p className="text-[11px] font-semibold text-red-600">Senha do ADM ou Fiscal incorreta!</p>
+            )}
+            <div className="flex gap-2 pt-1">
               <button
                 type="button"
-                onClick={() => setCustomerToDelete(null)}
+                onClick={() => {
+                  setCustomerToDelete(null);
+                  setDeleteAuthPassword('');
+                  setDeleteAuthError(false);
+                }}
                 className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold"
               >
                 Cancelar
               </button>
               <button
                 type="button"
+                disabled={isVerifyingDelete || !deleteAuthPassword.trim()}
                 onClick={async () => {
-                  const id = customerToDelete.id;
-                  await onDeleteCustomer(id);
-                  setCustomerToDelete(null);
-                  if (selectedProfileId === id) setSelectedProfileId(null);
+                  if (!deleteAuthPassword.trim()) return;
+                  setIsVerifyingDelete(true);
+                  setDeleteAuthError(false);
+                  try {
+                    const auth = await OnlineDB.verifySupervisorOrAdminPassword(tenantId, deleteAuthPassword, settings);
+                    if (auth.success) {
+                      const id = customerToDelete.id;
+                      await onDeleteCustomer(id);
+                      setCustomerToDelete(null);
+                      setDeleteAuthPassword('');
+                      if (selectedProfileId === id) setSelectedProfileId(null);
+                    } else {
+                      setDeleteAuthError(true);
+                      setTimeout(() => setDeleteAuthError(false), 2000);
+                    }
+                  } catch {
+                    setDeleteAuthError(true);
+                    setTimeout(() => setDeleteAuthError(false), 2000);
+                  } finally {
+                    setIsVerifyingDelete(false);
+                  }
                 }}
-                className="flex-1 py-2.5 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-semibold"
+                className="flex-1 py-2.5 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50"
               >
-                Confirmar
+                {isVerifyingDelete ? <Loader2 className="animate-spin" size={14} /> : 'Confirmar'}
               </button>
             </div>
           </div>

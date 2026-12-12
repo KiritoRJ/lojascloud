@@ -1,5 +1,6 @@
 
 import React, { useState, useMemo, useEffect } from 'react';
+import bcrypt from 'bcryptjs';
 import { Image as ImageIcon, Camera, FileText, Palette, MoveHorizontal, MoreVertical, ArrowLeft, ArrowRight, Check, Layout, Pipette, X, AlertCircle, Users, Shield, ShieldAlert, UserPlus, Trash2, User as UserIcon, Loader2, Lock, MapPin, Phone, KeyRound, Briefcase, Smartphone, Download, Upload, LogOut, Bell, Package, DollarSign, Percent, Save, Edit2, ChevronRight, ChevronDown, Sparkles, Zap, Plus, Store, Key, Building, CreditCard, GitBranch, RefreshCw } from 'lucide-react';
 import { AppSettings, User, ServiceOrder, Product, Sale, Transaction, Employee, Customer } from '../types';
 import { BRAZIL_STATES } from '../utils/taxProfiles';
@@ -272,7 +273,7 @@ const SettingsTab: React.FC<Props> = ({
   const [isUserModalOpen, setIsUserModalOpen] = useState(false);
   const [newUserName, setNewUserName] = useState('');
   const [newUserPhoto, setNewUserPhoto] = useState<string | null>(null);
-  const [newUserSpecialty, setNewUserSpecialty] = useState<'Vendedor' | 'Técnico' | 'Outros'>('Técnico');
+  const [newUserSpecialty, setNewUserSpecialty] = useState<'Vendedor' | 'Técnico' | 'Fiscal de Vendas' | 'Outros' | string>('Técnico');
   const [newUserPassword, setNewUserPassword] = useState('');
   const [isEditingUser, setIsEditingUser] = useState(false);
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
@@ -609,6 +610,16 @@ const SettingsTab: React.FC<Props> = ({
     if (!newUserName) return alert('O nome é obrigatório.');
     if (!tenantId) return alert('Erro interno: Tenant ID não encontrado.');
 
+    const isFiscalVendas = employeeFormData.role === 'fiscal_vendas';
+    const cleanPassword = newUserPassword.trim();
+    const existingUser = isEditingUser ? settings.users?.find(u => u.id === editingUserId) : undefined;
+    const existingEmployee = isEditingUser ? employees.find(e => e.userId === editingUserId) : undefined;
+
+    if (isFiscalVendas && !isEditingUser && !cleanPassword) {
+      alert('Defina uma senha para o Fiscal de Vendas. Ela será usada para autorizar exclusões, edições no estoque e alterações de preço no carrinho.');
+      return;
+    }
+
     // Verificar limite de usuários (apenas se for novo)
     if (!isEditingUser) {
       const activeProfiles = settings.users?.length || 0;
@@ -626,35 +637,56 @@ const SettingsTab: React.FC<Props> = ({
       open_os: employeeFormData.permissions?.open_os ?? true,
       sell: employeeFormData.permissions?.sell ?? true,
       view_finance: employeeFormData.permissions?.view_finance ?? false,
-      edit_price: employeeFormData.permissions?.edit_price ?? false,
-      cancel_sale: employeeFormData.permissions?.cancel_sale ?? false,
+      edit_price: isFiscalVendas ? true : (employeeFormData.permissions?.edit_price ?? false),
+      cancel_sale: isFiscalVendas ? true : (employeeFormData.permissions?.cancel_sale ?? false),
+      supervisor_auth: isFiscalVendas,
       tabs: resolvedTabs
     };
+
+    const existingHash = existingUser?.supervisorPasswordHash || existingEmployee?.supervisorPasswordHash;
+    const supervisorPasswordHash = cleanPassword
+      ? bcrypt.hashSync(cleanPassword, 10)
+      : existingHash;
     
-    const newUser: User = {
+    const userForServer: User = {
       id: userId,
       name: newUserName,
+      username: existingUser?.username,
       role: 'colaborador',
-      password: newUserPassword || undefined,
+      password: cleanPassword || (isEditingUser && existingHash ? existingHash : undefined),
       photo: newUserPhoto,
-      specialty: newUserSpecialty,
+      specialty: isFiscalVendas ? 'Fiscal de Vendas' : newUserSpecialty,
+      isSalesSupervisor: isFiscalVendas,
+      supervisorPasswordHash: isFiscalVendas ? supervisorPasswordHash : undefined,
       tenantId: tenantId,
       allowedTabs: resolvedTabs
     };
 
     try {
-      const res = await OnlineDB.upsertUser(tenantId, settings.storeName, newUser);
+      const res = await OnlineDB.upsertUser(tenantId, settings.storeName, userForServer);
       
       if (res.success) {
-        const newUserWithUsername = { ...newUser, username: res.username };
+        const storedUser: User = {
+          id: userId,
+          name: newUserName,
+          username: res.username || existingUser?.username,
+          role: 'colaborador',
+          photo: newUserPhoto,
+          specialty: isFiscalVendas ? 'Fiscal de Vendas' : newUserSpecialty,
+          isSalesSupervisor: isFiscalVendas,
+          supervisorPasswordHash: isFiscalVendas ? supervisorPasswordHash : undefined,
+          tenantId: tenantId,
+          allowedTabs: resolvedTabs
+        };
         
         // Upsert Employee
         const employeeData: Partial<Employee> = {
           ...employeeFormData,
-          id: isEditingUser ? employees.find(e => e.userId === userId)?.id : undefined,
+          id: isEditingUser ? existingEmployee?.id : undefined,
           userId: userId,
           name: newUserName,
           photoUrl: newUserPhoto || undefined,
+          supervisorPasswordHash: isFiscalVendas ? supervisorPasswordHash : undefined,
           tenantId: tenantId as any,
           permissions: resolvedPermissions
         };
@@ -663,9 +695,9 @@ const SettingsTab: React.FC<Props> = ({
 
         let updatedUsers = [...settings.users];
         if (isEditingUser) {
-          updatedUsers = updatedUsers.map(u => u.id === userId ? newUserWithUsername : u);
+          updatedUsers = updatedUsers.map(u => u.id === userId ? storedUser : u);
         } else {
-          updatedUsers.push(newUserWithUsername);
+          updatedUsers.push(storedUser);
         }
         
         const updatedSettings: AppSettings = {
@@ -678,7 +710,7 @@ const SettingsTab: React.FC<Props> = ({
         };
         setSettings(updatedSettings);
         await Promise.all([
-          OfflineSync.saveUser(tenantId, newUserWithUsername),
+          OfflineSync.saveUser(tenantId, storedUser),
           OfflineSync.saveSettings(tenantId, updatedSettings)
         ]);
         
@@ -1227,10 +1259,17 @@ const SettingsTab: React.FC<Props> = ({
                     <h3 className={`font-black uppercase text-xs tracking-tight mb-1 ${user.id === currentUser.id ? 'text-blue-600' : 'text-slate-800'}`}>
                       {user.name}
                     </h3>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
-                        {emp?.role || user.specialty || (user.role === 'admin' ? 'Administrador' : 'Colaborador')}
+                        {emp?.role === 'fiscal_vendas' || user.isSalesSupervisor || user.specialty === 'Fiscal de Vendas'
+                          ? 'Fiscal de Vendas'
+                          : (emp?.role || user.specialty || (user.role === 'admin' ? 'Administrador' : 'Colaborador'))}
                       </p>
+                      {(emp?.role === 'fiscal_vendas' || user.isSalesSupervisor || user.specialty === 'Fiscal de Vendas') && (
+                        <span className="text-[8px] font-black bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-md uppercase tracking-wider border border-emerald-200">
+                          Supervisor
+                        </span>
+                      )}
                       {emp?.status === 'inactive' && (
                         <span className="text-[8px] font-black bg-red-100 text-red-600 px-2 py-0.5 rounded-md uppercase tracking-widest">Inativo</span>
                       )}
@@ -1469,13 +1508,38 @@ const SettingsTab: React.FC<Props> = ({
                       <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest block">Cargo</label>
                       <select 
                         value={employeeFormData.role}
-                        onChange={e => setEmployeeFormData({...employeeFormData, role: e.target.value as any})}
+                        onChange={e => {
+                          const nextRole = e.target.value as any;
+                          const isFiscal = nextRole === 'fiscal_vendas';
+                          setEmployeeFormData({
+                            ...employeeFormData,
+                            role: nextRole,
+                            permissions: {
+                              ...employeeFormData.permissions,
+                              open_os: employeeFormData.permissions?.open_os ?? true,
+                              sell: employeeFormData.permissions?.sell ?? true,
+                              view_finance: employeeFormData.permissions?.view_finance ?? false,
+                              edit_price: isFiscal ? true : (employeeFormData.permissions?.edit_price ?? false),
+                              cancel_sale: isFiscal ? true : (employeeFormData.permissions?.cancel_sale ?? false),
+                              supervisor_auth: isFiscal,
+                              tabs: employeeFormData.permissions?.tabs
+                            }
+                          });
+                          if (isFiscal) {
+                            setNewUserSpecialty('Fiscal de Vendas');
+                          } else if (nextRole === 'tecnico') {
+                            setNewUserSpecialty('Técnico');
+                          } else {
+                            setNewUserSpecialty('Vendedor');
+                          }
+                        }}
                         className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200/80 rounded-xl outline-none font-bold uppercase text-xs focus:border-blue-400 transition-all"
                       >
                         <option value="vendedor">Vendedor</option>
                         <option value="tecnico">Técnico</option>
                         <option value="atendente">Atendente</option>
                         <option value="gerente">Gerente</option>
+                        <option value="fiscal_vendas">Fiscal de Vendas</option>
                       </select>
                     </div>
                     <div className="space-y-1">
@@ -1489,6 +1553,41 @@ const SettingsTab: React.FC<Props> = ({
                         <option value="inactive">Inativo</option>
                       </select>
                     </div>
+                  </div>
+
+                  {/* Senha de Acesso / Autorização de Fiscal de Vendas */}
+                  <div className={`p-3.5 rounded-2xl border space-y-2 transition-all ${
+                    employeeFormData.role === 'fiscal_vendas'
+                      ? 'bg-emerald-50/70 border-emerald-200'
+                      : 'bg-slate-50 border-slate-100'
+                  }`}>
+                    <div className="flex items-center justify-between gap-2">
+                      <label className={`text-[9px] font-black uppercase tracking-widest flex items-center gap-1.5 ${
+                        employeeFormData.role === 'fiscal_vendas' ? 'text-emerald-800' : 'text-slate-500'
+                      }`}>
+                        <KeyRound size={12} />
+                        {employeeFormData.role === 'fiscal_vendas'
+                          ? (isEditingUser ? 'Senha do Fiscal de Vendas (Opcional)' : 'Senha do Fiscal de Vendas *')
+                          : (isEditingUser ? 'Alterar Senha de Acesso (Opcional)' : 'Senha de Acesso (Opcional)')}
+                      </label>
+                      {employeeFormData.role === 'fiscal_vendas' && (
+                        <span className="text-[8px] font-black uppercase px-2 py-0.5 rounded-md bg-emerald-600 text-white">
+                          Autorizador
+                        </span>
+                      )}
+                    </div>
+                    <input
+                      type="password"
+                      value={newUserPassword}
+                      onChange={(e) => setNewUserPassword(e.target.value)}
+                      placeholder={isEditingUser ? 'Deixe em branco para manter a senha atual' : 'Digite a senha de autorização'}
+                      className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-xl outline-none font-bold text-xs focus:border-emerald-500 transition-all"
+                    />
+                    {employeeFormData.role === 'fiscal_vendas' && (
+                      <p className="text-[10px] text-emerald-800 font-medium leading-snug">
+                        Esta senha permite autorizar a exclusão de itens do sistema, alteração de produtos no estoque e alteração de preço direto no carrinho de vendas.
+                      </p>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-2 gap-2.5">

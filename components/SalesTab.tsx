@@ -99,6 +99,14 @@ const SalesTab: React.FC<Props> = ({
   const [authError, setAuthError] = useState(false);
   const [selectedSaleToCancel, setSelectedSaleToCancel] = useState<Sale | null>(null);
 
+  // Alteração de preço direto no carrinho (requer Fiscal de Vendas ou Administrador)
+  const [priceEditTarget, setPriceEditTarget] = useState<{ product: Product; currentPrice: number } | null>(null);
+  const [priceEditInput, setPriceEditInput] = useState('');
+  const [priceEditPassword, setPriceEditPassword] = useState('');
+  const [priceEditAlsoStock, setPriceEditAlsoStock] = useState(false);
+  const [priceEditError, setPriceEditError] = useState<string | null>(null);
+  const [isVerifyingPriceEdit, setIsVerifyingPriceEdit] = useState(false);
+
   const [cart, setCart] = useState<CartItem[]>([]);
   const [posTheme, setPosTheme] = useState<'dark' | 'light'>(() => {
     return (localStorage.getItem('pos_theme') as 'dark' | 'light') || 'dark';
@@ -532,17 +540,22 @@ const SalesTab: React.FC<Props> = ({
 
     try {
       let isAuthorized = false;
-      const authResult = await OnlineDB.verifyAdminPassword(tenantId, passwordInput);
-      if (authResult.success) {
-        isAuthorized = true;
-      } else {
-        // Fallback local caso offline ou cadastrado em settings
-        const adminUser = settings?.users?.find(u => u.role === 'admin');
-        if (adminUser?.password && adminUser.password === passwordInput) {
+      if (authAction === 'switch_user') {
+        const authResult = await OnlineDB.verifyAdminPassword(tenantId, passwordInput);
+        if (authResult.success) {
           isAuthorized = true;
-        } else if ((settings as any)?.adminPassword && (settings as any).adminPassword === passwordInput) {
-          isAuthorized = true;
+        } else {
+          // Fallback local caso offline ou cadastrado em settings
+          const adminUser = settings?.users?.find(u => u.role === 'admin');
+          if (adminUser?.password && adminUser.password === passwordInput) {
+            isAuthorized = true;
+          } else if ((settings as any)?.adminPassword && (settings as any).adminPassword === passwordInput) {
+            isAuthorized = true;
+          }
         }
+      } else {
+        const authResult = await OnlineDB.verifySupervisorOrAdminPassword(tenantId, passwordInput, settings);
+        isAuthorized = authResult.success;
       }
 
       if (isAuthorized) {
@@ -583,6 +596,73 @@ const SalesTab: React.FC<Props> = ({
       setTimeout(() => setAuthError(false), 2000);
     } finally {
       setVerifyingPassword(false);
+    }
+  };
+
+  const initiateEditCartItemPrice = (product: Product) => {
+    const eff = getProductEffectivePrice(product);
+    setPriceEditTarget({ product, currentPrice: eff });
+    setPriceEditInput(eff.toFixed(2).replace('.', ','));
+    setPriceEditPassword('');
+    setPriceEditAlsoStock(false);
+    setPriceEditError(null);
+  };
+
+  const confirmEditCartItemPrice = async () => {
+    if (!priceEditTarget) return;
+    const normalized = priceEditInput.replace(/[^\d.,]/g, '').replace(',', '.');
+    const newPrice = parseFloat(normalized);
+    if (!Number.isFinite(newPrice) || newPrice <= 0) {
+      setPriceEditError('Informe um preço válido maior que zero.');
+      return;
+    }
+    if (!priceEditPassword.trim()) {
+      setPriceEditError('Digite a senha do Fiscal de Vendas ou Administrador.');
+      return;
+    }
+
+    setIsVerifyingPriceEdit(true);
+    setPriceEditError(null);
+    try {
+      const authResult = await OnlineDB.verifySupervisorOrAdminPassword(tenantId, priceEditPassword, settings);
+      if (!authResult.success) {
+        setPriceEditError('Senha do Fiscal de Vendas ou Administrador incorreta.');
+        return;
+      }
+
+      const targetId = priceEditTarget.product.id;
+      const updatedFields: Partial<Product> = {
+        salePrice: newPrice,
+        isPromotion: false,
+        promotionalPrice: 0,
+        discount: 0
+      };
+
+      setCart(prev =>
+        prev.map(item =>
+          item.product.id === targetId
+            ? { ...item, product: { ...item.product, ...updatedFields } }
+            : item
+        )
+      );
+
+      setLastAddedProduct(prev =>
+        prev && prev.id === targetId ? { ...prev, ...updatedFields } : prev
+      );
+
+      if (priceEditAlsoStock) {
+        setProducts(
+          products.map(p => (p.id === targetId ? { ...p, ...updatedFields } : p))
+        );
+      }
+
+      setPriceEditTarget(null);
+      setPriceEditPassword('');
+      setPriceEditError(null);
+    } catch {
+      setPriceEditError('Não foi possível validar a senha. Tente novamente.');
+    } finally {
+      setIsVerifyingPriceEdit(false);
     }
   };
 
@@ -1409,7 +1489,7 @@ const SalesTab: React.FC<Props> = ({
   // Atalhos de Teclado Globais de Frente de Caixa (100% operável por teclado)
   useEffect(() => {
     const handleGlobalKeys = (e: KeyboardEvent) => {
-      if (isAuthModalOpen || showCheckoutModal || isTerminalsModalOpen || showFiscalDanfeModal) return;
+      if (isAuthModalOpen || showCheckoutModal || isTerminalsModalOpen || showFiscalDanfeModal || priceEditTarget) return;
 
       if (showPrintConfirmModal) {
         const modalActiveTag = (document.activeElement?.tagName || '').toUpperCase();
@@ -1553,6 +1633,7 @@ const SalesTab: React.FC<Props> = ({
     showHistory,
     isScannerOpen,
     isAuthModalOpen,
+    priceEditTarget,
     isTerminalsModalOpen,
     showFiscalDanfeModal,
     showPrintConfirmModal,
@@ -1753,6 +1834,7 @@ const SalesTab: React.FC<Props> = ({
                   terminalName={terminalName}
                   selectedCartIndex={selectedCartIndex}
                   onSelectCartIndex={(idx) => setSelectedCartIndex(idx)}
+                  onEditItemPrice={initiateEditCartItemPrice}
                 />
               </div>
 
@@ -1973,7 +2055,7 @@ const SalesTab: React.FC<Props> = ({
             </div>
 
             {/* --- GRID / LISTA DE VENDAS MOBILE --- */}
-            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-0.5 pb-20">
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-0.5 pb-40">
               {sortedProducts.length === 0 ? (
                 <div className="h-full min-h-[200px] flex flex-col items-center justify-center text-slate-400 gap-2 py-10 text-center">
                   <Package size={28} className="text-slate-300" />
@@ -2123,7 +2205,7 @@ const SalesTab: React.FC<Props> = ({
             </div>
 
             {/* PERSISTENT BOTTOM CART BAR (Mobile) */}
-            <div className="fixed bottom-3 left-0 right-0 px-3 z-40 lg:hidden pointer-events-none">
+            <div className="fixed bottom-[80px] left-0 right-0 px-3 z-30 lg:hidden pointer-events-none">
               <button 
                 type="button"
                 onClick={() => setShowCartDrawer(true)}
@@ -2177,25 +2259,34 @@ const SalesTab: React.FC<Props> = ({
                     {cart.map(item => {
                       const eff = getProductEffectivePrice(item.product);
                       return (
-                        <div key={item.product.id} className="flex items-center justify-between gap-2.5 bg-slate-50 p-2.5 rounded-lg border border-slate-100">
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <div className="w-8 h-8 bg-white rounded flex items-center justify-center text-slate-300 shrink-0 overflow-hidden border border-slate-100 shadow-sm">
-                              {item.product.photo ? <img src={item.product.photo} className="w-full h-full object-cover" /> : <Package size={14} />}
+                        <div key={item.product.id} className="flex items-center justify-between gap-2 bg-slate-50 p-2.5 rounded-xl border border-slate-100">
+                          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                            <div className="w-9 h-9 bg-white rounded-lg flex items-center justify-center text-slate-300 shrink-0 overflow-hidden border border-slate-100 shadow-sm">
+                              {item.product.photo ? <img src={item.product.photo} referrerPolicy="no-referrer" className="w-full h-full object-cover" /> : <Package size={14} />}
                             </div>
-                            <div className="min-w-0">
-                              <h4 className="text-[9px] font-black text-slate-800 uppercase truncate leading-tight">{item.product.name}</h4>
-                              <p className="text-[8px] font-bold text-slate-400 uppercase mt-0.5">
+                            <div className="min-w-0 flex-1">
+                              <h4 className="text-[10px] font-black text-slate-800 uppercase truncate leading-tight">{item.product.name}</h4>
+                              <p className="text-[9px] font-bold text-emerald-600 uppercase mt-0.5 tabular-nums">
                                 {formatCurrency(eff)}
                               </p>
                             </div>
                           </div>
-                          <div className="flex items-center gap-2">
-                            <div className="flex items-center gap-1.5 bg-white p-0.5 rounded border border-slate-200 shadow-sm">
-                              <button onClick={() => updateCartQuantity(item.product.id, -1)} className="w-6 h-6 flex items-center justify-center text-slate-400 hover:text-slate-900 active:scale-75 transition-transform"><Minus size={10} /></button>
-                              <span className="text-[9px] font-black text-slate-900 w-2.5 text-center">{item.quantity}</span>
-                              <button onClick={() => updateCartQuantity(item.product.id, 1)} className="w-6 h-6 flex items-center justify-center text-slate-400 hover:text-slate-900 active:scale-75 transition-transform"><Plus size={10} /></button>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => initiateEditCartItemPrice(item.product)}
+                              className="px-2 h-7 flex items-center gap-1 bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 rounded-lg text-[9px] font-black uppercase active:scale-90 transition-transform"
+                              title="Alterar preço do produto (Fiscal de Vendas / ADM)"
+                            >
+                              <Tag size={11} />
+                              <span>Preço</span>
+                            </button>
+                            <div className="flex items-center gap-1 bg-white p-0.5 rounded-lg border border-slate-200 shadow-sm">
+                              <button type="button" onClick={() => updateCartQuantity(item.product.id, -1)} className="w-6 h-6 flex items-center justify-center text-slate-400 hover:text-slate-900 active:scale-75 transition-transform"><Minus size={10} /></button>
+                              <span className="text-[10px] font-black text-slate-900 w-3.5 text-center tabular-nums">{item.quantity}</span>
+                              <button type="button" onClick={() => updateCartQuantity(item.product.id, 1)} className="w-6 h-6 flex items-center justify-center text-slate-400 hover:text-slate-900 active:scale-75 transition-transform"><Plus size={10} /></button>
                             </div>
-                            <button onClick={() => removeFromCart(item.product.id)} className="p-1.5 text-red-500 bg-red-50 rounded-lg active:scale-90 transition-transform">
+                            <button type="button" onClick={() => removeFromCart(item.product.id)} className="p-1.5 text-red-500 bg-red-50 rounded-lg active:scale-90 transition-transform">
                               <Trash2 size={12} />
                             </button>
                           </div>
@@ -2559,8 +2650,8 @@ const SalesTab: React.FC<Props> = ({
                 {authAction === 'switch_user' 
                   ? `Insira a senha do administrador para trocar o login de ${currentUser?.name || 'Colaborador'} para ${pendingSwitchUser?.name || 'novo usuário'}`
                   : authAction === 'cancel_sale' 
-                    ? 'Insira a senha do administrador para cancelar esta venda' 
-                    : 'Insira a senha do administrador para remover o banner'}
+                    ? 'Insira a senha do administrador ou fiscal de vendas para cancelar esta venda' 
+                    : 'Insira a senha do administrador ou fiscal de vendas para remover o banner'}
               </p>
               
               <div className={`flex items-center gap-2 bg-slate-50 border rounded-xl px-4 py-3 mb-3 transition-all ${authError ? 'border-red-500 bg-red-50 ring-2 ring-red-100' : 'border-slate-200 focus-within:border-blue-500'}`}>
@@ -2571,12 +2662,12 @@ const SalesTab: React.FC<Props> = ({
                    value={passwordInput}
                    onChange={(e) => setPasswordInput(e.target.value)}
                    onKeyDown={(e) => e.key === 'Enter' && confirmAuth()}
-                   placeholder="SENHA DO ADMINISTRADOR"
+                   placeholder={authAction === 'switch_user' ? 'SENHA DO ADMINISTRADOR' : 'SENHA DO ADM OU FISCAL'}
                    className="bg-transparent w-full outline-none font-black text-[11px] uppercase placeholder:text-slate-300"
                  />
               </div>
               
-              {authError && <p className="text-center text-[9px] font-black text-red-500 uppercase mb-3 animate-bounce">Senha do Administrador Incorreta!</p>}
+              {authError && <p className="text-center text-[9px] font-black text-red-500 uppercase mb-3 animate-bounce">Senha Incorreta!</p>}
 
               <div className="flex flex-col gap-2">
                  <button 
@@ -2610,6 +2701,113 @@ const SalesTab: React.FC<Props> = ({
                  </button>
               </div>
            </div>
+        </div>
+      )}
+
+      {/* MODAL PARA ALTERAÇÃO DE PREÇO NO CARRINHO (FISCAL DE VENDAS OU ADM) */}
+      {priceEditTarget && (
+        <div className="fixed inset-0 bg-slate-950/85 z-[10005] flex items-center justify-center p-4 backdrop-blur-md animate-in fade-in">
+          <div className="bg-white w-full max-w-sm rounded-2xl p-6 shadow-2xl border border-slate-100 animate-in zoom-in-95">
+            <div className="w-12 h-12 rounded-xl bg-amber-50 text-amber-600 border border-amber-200 flex items-center justify-center mx-auto mb-3">
+              <Tag size={22} />
+            </div>
+            <h3 className="text-center font-black text-slate-900 uppercase text-xs tracking-wide mb-1">
+              Alterar Preço no Carrinho
+            </h3>
+            <p className="text-center text-[10px] font-bold text-slate-600 uppercase truncate px-2 mb-1">
+              {priceEditTarget.product.name}
+            </p>
+            <p className="text-center text-[9px] text-slate-400 font-bold uppercase mb-4">
+              Preço atual: {formatCurrency(priceEditTarget.currentPrice)}
+            </p>
+
+            <div className="space-y-3 mb-4">
+              <div className="space-y-1">
+                <label className="text-[9px] font-black uppercase text-slate-500 tracking-wider ml-1">
+                  Novo Preço Unitário (R$)
+                </label>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  autoFocus
+                  value={priceEditInput}
+                  onChange={(e) => {
+                    setPriceEditInput(e.target.value);
+                    if (priceEditError) setPriceEditError(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') confirmEditCartItemPrice();
+                  }}
+                  placeholder="0,00"
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 focus:border-amber-500 rounded-xl font-mono font-black text-base text-slate-900 outline-none tabular-nums"
+                />
+              </div>
+
+              <label className="flex items-center gap-2 px-1 py-1 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={priceEditAlsoStock}
+                  onChange={(e) => setPriceEditAlsoStock(e.target.checked)}
+                  className="w-4 h-4 rounded border-slate-300 text-amber-600 focus:ring-amber-500"
+                />
+                <span className="text-[10px] font-bold text-slate-600">
+                  Salvar novo preço também no estoque
+                </span>
+              </label>
+
+              <div className="space-y-1">
+                <label className="text-[9px] font-black uppercase text-slate-500 tracking-wider ml-1">
+                  Senha do Fiscal de Vendas ou ADM
+                </label>
+                <div className={`flex items-center gap-2 bg-slate-50 border rounded-xl px-3.5 py-2.5 transition-all ${
+                  priceEditError ? 'border-red-400 bg-red-50/40' : 'border-slate-200 focus-within:border-amber-500'
+                }`}>
+                  <KeyRound size={15} className={priceEditError ? 'text-red-500' : 'text-slate-400'} />
+                  <input
+                    type="password"
+                    value={priceEditPassword}
+                    onChange={(e) => {
+                      setPriceEditPassword(e.target.value);
+                      if (priceEditError) setPriceEditError(null);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') confirmEditCartItemPrice();
+                    }}
+                    placeholder="SENHA DO FISCAL OU ADM"
+                    className="bg-transparent w-full outline-none font-black text-[11px] uppercase placeholder:text-slate-300"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {priceEditError && (
+              <p className="text-center text-[10px] font-black text-red-600 bg-red-50 border border-red-200 rounded-xl py-2 px-3 mb-3">
+                {priceEditError}
+              </p>
+            )}
+
+            <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={confirmEditCartItemPrice}
+                disabled={isVerifyingPriceEdit}
+                className="w-full py-3 bg-amber-500 hover:bg-amber-600 text-slate-950 rounded-xl font-black uppercase text-[10px] tracking-wider shadow-lg shadow-amber-500/20 active:scale-95 transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
+              >
+                {isVerifyingPriceEdit ? <Loader2 size={15} className="animate-spin" /> : 'CONFIRMAR NOVO PREÇO'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPriceEditTarget(null);
+                  setPriceEditPassword('');
+                  setPriceEditError(null);
+                }}
+                className="w-full py-2 text-slate-400 hover:text-slate-600 font-black uppercase text-[9px] tracking-wider cursor-pointer"
+              >
+                CANCELAR
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

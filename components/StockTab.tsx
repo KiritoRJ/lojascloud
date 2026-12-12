@@ -1,7 +1,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
-import { Plus, Search, Trash2, Camera, X, PackageOpen, TrendingUp, PiggyBank, Edit3, Loader2, AlertTriangle, ScanBarcode, AlertCircle, LayoutGrid, Grid, List, Maximize2, Rows, Sparkles, ChevronDown, ChevronUp, CheckCircle2, Tag, FileText, Sliders, Image as ImageIcon, Pill } from 'lucide-react';
-import { Product, AppSettings, FiscalMatchResult } from '../types';
+import { Plus, Search, Trash2, Camera, X, PackageOpen, TrendingUp, PiggyBank, Edit3, Loader2, AlertTriangle, ScanBarcode, AlertCircle, LayoutGrid, Grid, List, Maximize2, Rows, Sparkles, ChevronDown, ChevronUp, CheckCircle2, Tag, FileText, Sliders, Image as ImageIcon, Pill, KeyRound, Lock } from 'lucide-react';
+import { Product, AppSettings, FiscalMatchResult, User } from '../types';
 import { formatCurrency, parseCurrencyString, playBeepSound } from '../utils';
 import { Html5QrcodeScanner, Html5Qrcode } from 'html5-qrcode';
 import { analyzeProductImage } from '../utils/productAi';
@@ -29,9 +29,10 @@ interface Props {
   tenantId?: string;
   aiEnabled?: boolean;
   enabledFeatures?: any;
+  currentUser?: User | null;
 }
 
-const StockTab: React.FC<Props> = ({ products, setProducts, onDeleteProduct, settings, onUpdateSettings, maxProducts, tenantId, aiEnabled = true, enabledFeatures }) => {
+const StockTab: React.FC<Props> = ({ products, setProducts, onDeleteProduct, settings, onUpdateSettings, maxProducts, tenantId, aiEnabled = true, enabledFeatures, currentUser }) => {
   const isFiscalModeActive = !!(enabledFeatures?.fiscalMode || (settings as any)?.fiscalModeEnabled);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -39,6 +40,10 @@ const StockTab: React.FC<Props> = ({ products, setProducts, onDeleteProduct, set
   const [searchTerm, setSearchTerm] = useState('');
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [productToDelete, setProductToDelete] = useState<string | null>(null);
+  const [pendingStockEditList, setPendingStockEditList] = useState<Product[] | null>(null);
+  const [stockAuthPassword, setStockAuthPassword] = useState('');
+  const [stockAuthError, setStockAuthError] = useState(false);
+  const [isVerifyingStockAuth, setIsVerifyingStockAuth] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [layoutMode, setLayoutMode] = useState<'small' | 'medium' | 'list'>(settings.stockLayout || 'small');
   
@@ -507,6 +512,14 @@ const StockTab: React.FC<Props> = ({ products, setProducts, onDeleteProduct, set
         } as Product;
         newList = [newProd, ...products];
       }
+
+      if (editingProduct && currentUser && currentUser.role !== 'admin') {
+        setPendingStockEditList(newList);
+        setStockAuthPassword('');
+        setStockAuthError(false);
+        setIsSaving(false);
+        return;
+      }
       
       await setProducts(newList);
       setIsModalOpen(false);
@@ -577,10 +590,49 @@ const StockTab: React.FC<Props> = ({ products, setProducts, onDeleteProduct, set
     onUpdateSettings({ ...settings, stockLayout: newMode });
   };
 
-  const confirmDelete = () => {
-    if (productToDelete) {
-      onDeleteProduct(productToDelete);
-      setProductToDelete(null);
+  const confirmDelete = async () => {
+    if (!productToDelete || !stockAuthPassword.trim()) return;
+    setIsVerifyingStockAuth(true);
+    setStockAuthError(false);
+    try {
+      const auth = await OnlineDB.verifySupervisorOrAdminPassword(tenantId || '', stockAuthPassword, settings);
+      if (auth.success) {
+        onDeleteProduct(productToDelete);
+        setProductToDelete(null);
+        setStockAuthPassword('');
+      } else {
+        setStockAuthError(true);
+        setTimeout(() => setStockAuthError(false), 2000);
+      }
+    } catch {
+      setStockAuthError(true);
+      setTimeout(() => setStockAuthError(false), 2000);
+    } finally {
+      setIsVerifyingStockAuth(false);
+    }
+  };
+
+  const confirmStockEditAuth = async () => {
+    if (!pendingStockEditList || !stockAuthPassword.trim()) return;
+    setIsVerifyingStockAuth(true);
+    setStockAuthError(false);
+    try {
+      const auth = await OnlineDB.verifySupervisorOrAdminPassword(tenantId || '', stockAuthPassword, settings);
+      if (auth.success) {
+        await setProducts(pendingStockEditList);
+        setPendingStockEditList(null);
+        setStockAuthPassword('');
+        setIsModalOpen(false);
+        resetForm();
+      } else {
+        setStockAuthError(true);
+        setTimeout(() => setStockAuthError(false), 2000);
+      }
+    } catch {
+      setStockAuthError(true);
+      setTimeout(() => setStockAuthError(false), 2000);
+    } finally {
+      setIsVerifyingStockAuth(false);
     }
   };
 
@@ -837,7 +889,7 @@ const StockTab: React.FC<Props> = ({ products, setProducts, onDeleteProduct, set
         </button>
       )}
 
-      {/* MODAL DE EXCLUSÃO */}
+      {/* MODAL DE EXCLUSÃO COM SENHA (ADM OU FISCAL DE VENDAS) */}
       {productToDelete && (
         <div className="fixed inset-0 bg-black/60 z-[100] flex items-center justify-center p-6 backdrop-blur-sm animate-in fade-in duration-200">
           <div className="bg-white w-full max-w-xs rounded-[2rem] overflow-hidden shadow-2xl animate-in zoom-in-95">
@@ -846,10 +898,97 @@ const StockTab: React.FC<Props> = ({ products, setProducts, onDeleteProduct, set
                 <AlertTriangle size={32} />
               </div>
               <h3 className="font-black text-slate-800 uppercase text-sm">Excluir Produto?</h3>
-              <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest leading-relaxed">Este item será removido permanentemente.</p>
+              <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest leading-relaxed">
+                Digite a senha do ADM ou Fiscal de Vendas para remover.
+              </p>
+              <div className={`relative flex items-center bg-slate-100 border-2 rounded-xl px-3 py-2.5 ${stockAuthError ? 'border-red-500 bg-red-50' : 'border-slate-200'}`}>
+                <KeyRound size={15} className="text-slate-400 mr-2 shrink-0" />
+                <input
+                  type="password"
+                  autoFocus
+                  value={stockAuthPassword}
+                  onChange={(e) => setStockAuthPassword(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && confirmDelete()}
+                  placeholder="Senha do ADM ou Fiscal"
+                  className="bg-transparent w-full text-xs font-bold text-slate-800 outline-none text-center"
+                />
+              </div>
+              {stockAuthError && (
+                <p className="text-[10px] font-black text-red-500 uppercase">Senha incorreta!</p>
+              )}
               <div className="flex gap-2 pt-2">
-                <button onClick={() => setProductToDelete(null)} className="flex-1 py-3 bg-slate-100 text-slate-500 rounded-xl font-black text-[9px] uppercase tracking-widest">Sair</button>
-                <button onClick={confirmDelete} className="flex-1 py-3 bg-red-600 text-white rounded-xl font-black text-[9px] uppercase tracking-widest shadow-lg">Remover</button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProductToDelete(null);
+                    setStockAuthPassword('');
+                    setStockAuthError(false);
+                  }}
+                  className="flex-1 py-3 bg-slate-100 text-slate-500 rounded-xl font-black text-[9px] uppercase tracking-widest"
+                >
+                  Sair
+                </button>
+                <button
+                  type="button"
+                  onClick={confirmDelete}
+                  disabled={isVerifyingStockAuth || !stockAuthPassword.trim()}
+                  className="flex-1 py-3 bg-red-600 text-white rounded-xl font-black text-[9px] uppercase tracking-widest shadow-lg flex items-center justify-center gap-1 disabled:opacity-50"
+                >
+                  {isVerifyingStockAuth ? <Loader2 className="animate-spin" size={14} /> : 'Remover'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL DE AUTORIZAÇÃO PARA ALTERAR PRODUTO DO ESTOQUE */}
+      {pendingStockEditList && (
+        <div className="fixed inset-0 bg-slate-950/75 z-[120] flex items-center justify-center p-6 backdrop-blur-sm animate-in fade-in">
+          <div className="bg-white w-full max-w-xs rounded-[2rem] overflow-hidden shadow-2xl animate-in zoom-in-95">
+            <div className="p-6 text-center space-y-4">
+              <div className="w-14 h-14 bg-blue-50 text-blue-600 rounded-2xl flex items-center justify-center mx-auto">
+                <Lock size={28} />
+              </div>
+              <h3 className="font-black text-slate-800 uppercase text-sm">Alterar Produto do Estoque</h3>
+              <p className="text-[10px] text-slate-500 font-bold uppercase leading-relaxed">
+                Digite a senha do ADM ou Fiscal de Vendas para salvar alterações no produto.
+              </p>
+              <div className={`relative flex items-center bg-slate-100 border-2 rounded-xl px-3 py-2.5 ${stockAuthError ? 'border-red-500 bg-red-50' : 'border-slate-200'}`}>
+                <KeyRound size={15} className="text-slate-400 mr-2 shrink-0" />
+                <input
+                  type="password"
+                  autoFocus
+                  value={stockAuthPassword}
+                  onChange={(e) => setStockAuthPassword(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && confirmStockEditAuth()}
+                  placeholder="Senha do ADM ou Fiscal"
+                  className="bg-transparent w-full text-xs font-bold text-slate-800 outline-none text-center"
+                />
+              </div>
+              {stockAuthError && (
+                <p className="text-[10px] font-black text-red-500 uppercase">Senha incorreta!</p>
+              )}
+              <div className="flex gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPendingStockEditList(null);
+                    setStockAuthPassword('');
+                    setStockAuthError(false);
+                  }}
+                  className="flex-1 py-3 bg-slate-100 text-slate-500 rounded-xl font-black text-[9px] uppercase tracking-widest"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  onClick={confirmStockEditAuth}
+                  disabled={isVerifyingStockAuth || !stockAuthPassword.trim()}
+                  className="flex-1 py-3 bg-blue-600 text-white rounded-xl font-black text-[9px] uppercase tracking-widest shadow-lg flex items-center justify-center gap-1 disabled:opacity-50"
+                >
+                  {isVerifyingStockAuth ? <Loader2 className="animate-spin" size={14} /> : 'Autorizar'}
+                </button>
               </div>
             </div>
           </div>

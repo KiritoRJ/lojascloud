@@ -1,6 +1,6 @@
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Smartphone, Package, ShoppingCart, BarChart3, Settings, LogOut, Menu, X, Loader2, ShieldCheck, KeyRound, ChevronRight, Store, TrendingUp, Users, CheckCircle2, ArrowRight, ArrowLeft, Shield, Wrench, WifiOff, Sparkles, Download, HelpCircle, FileText } from 'lucide-react';
+import { Smartphone, Package, ShoppingCart, BarChart3, Settings, LogOut, Menu, X, Loader2, ShieldCheck, KeyRound, ChevronRight, Store, TrendingUp, Users, CheckCircle2, ArrowRight, ArrowLeft, Shield, Wrench, WifiOff, Sparkles, Download, HelpCircle, FileText, MoreHorizontal } from 'lucide-react';
 import { ServiceOrder, Product, Sale, Transaction, AppSettings, User, Customer, BusinessSegment } from './types';
 import ServiceOrderTab from './components/ServiceOrderTab';
 import CustomersTab from './components/CustomersTab';
@@ -198,9 +198,7 @@ const App: React.FC = () => {
     } catch (e) {}
   }, [activeTab]);
 
-  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
-  const [sidebarDrag, setSidebarDrag] = useState<number | null>(null);
-  const sidebarGesture = useRef<{ mode: 'open' | 'close'; startX: number; startY: number; width: number; locked: boolean; last: number } | null>(null);
+  const [isMobileMoreOpen, setIsMobileMoreOpen] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isLogoutModalOpen, setIsLogoutModalOpen] = useState(false);
   const [isSubscriptionModalOpen, setIsSubscriptionModalOpen] = useState(false);
@@ -294,20 +292,21 @@ const App: React.FC = () => {
   }, [currentSegment, segmentConfig]);
 
   const userRole = currentUser?.role;
+  const isSalesSupervisor = currentUser?.specialty === 'Fiscal de Vendas' || Boolean(currentUser?.isSalesSupervisor);
   const featuresJson = JSON.stringify(session?.enabledFeatures || {});
 
   const visibleNavItems = useMemo(() => {
     if (!userRole) return [];
     const enabledFeatures = session?.enabledFeatures;
     return navItems.filter(item => {
-      const roleAllowed = item.roles.includes(userRole);
+      const roleAllowed = item.roles.includes(userRole) || (item.id === 'estoque' && isSalesSupervisor);
       const isFiscalEnabled = !!(enabledFeatures?.fiscalMode || (enabledFeatures as any)?.fiscalModeEnabled);
       const featureAllowed = item.id === 'fiscal'
         ? (isFiscalEnabled && (enabledFeatures as any)?.fiscalTab !== false)
         : (!item.feature || (enabledFeatures as any)?.[item.feature] !== false);
       return roleAllowed && featureAllowed;
     });
-  }, [userRole, featuresJson, navItems]);
+  }, [userRole, isSalesSupervisor, featuresJson, navItems]);
 
   const visibleNavIds = useMemo(() => visibleNavItems.map(i => i.id).join(','), [visibleNavItems]);
 
@@ -661,6 +660,88 @@ const App: React.FC = () => {
     const t = setTimeout(() => setFirstSyncFinished(true), 25000);
     return () => clearTimeout(t);
   }, [firstSyncPending]);
+
+  const isMobileShellActive = Boolean(
+    !hardwareTestToken &&
+    !publicTrackingToken &&
+    !businessCardTenantId &&
+    !catalogTenantId &&
+    !catalogSlug &&
+    !firstSyncPending &&
+    !isInitializing &&
+    session?.isLoggedIn &&
+    session.type !== 'super' &&
+    session.type !== 'reseller' &&
+    session.subscriptionStatus !== 'expired' &&
+    !isSubscriptionModalOpen &&
+    settings &&
+    !isFullscreen
+  );
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (!isMobileShellActive) {
+      root.removeAttribute('data-mobile-shell');
+      root.style.removeProperty('--mobile-modal-top');
+      root.style.removeProperty('--mobile-modal-bottom');
+      return;
+    }
+
+    root.setAttribute('data-mobile-shell', 'true');
+
+    const updateBounds = () => {
+      if (window.innerWidth >= 768) return;
+      const headerEl = document.getElementById('mobile-top-header');
+      const bottomNavEl = document.getElementById('tour-mobile-nav');
+
+      let topPx = 53;
+      if (headerEl) {
+        const rect = headerEl.getBoundingClientRect();
+        if (rect.bottom > 0) {
+          topPx = Math.round(rect.bottom);
+        }
+      }
+
+      let bottomPx = 61;
+      if (bottomNavEl) {
+        const rect = bottomNavEl.getBoundingClientRect();
+        if (rect.height > 0) {
+          bottomPx = Math.max(Math.round(window.innerHeight - rect.top), Math.round(rect.height));
+        }
+      }
+      const centerSalesEl = document.getElementById('mobile-nav-center-sales');
+      if (centerSalesEl) {
+        const cRect = centerSalesEl.getBoundingClientRect();
+        if (cRect.height > 0 && cRect.top < window.innerHeight) {
+          bottomPx = Math.max(bottomPx, Math.round(window.innerHeight - cRect.top) + 4);
+        }
+      }
+
+      root.style.setProperty('--mobile-modal-top', `${topPx}px`);
+      root.style.setProperty('--mobile-modal-bottom', `${bottomPx}px`);
+    };
+
+    updateBounds();
+    const rafId = requestAnimationFrame(updateBounds);
+    window.addEventListener('resize', updateBounds);
+
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(updateBounds);
+      const headerEl = document.getElementById('mobile-top-header');
+      const bottomNavEl = document.getElementById('tour-mobile-nav');
+      const centerSalesEl = document.getElementById('mobile-nav-center-sales');
+      if (headerEl) observer.observe(headerEl);
+      if (bottomNavEl) observer.observe(bottomNavEl);
+      if (centerSalesEl) observer.observe(centerSalesEl);
+    }
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', updateBounds);
+      observer?.disconnect();
+    };
+  }, [isMobileShellActive, activeTab, session?.impersonatedBySuper, session?.subscriptionStatus]);
 
   // Real-time listener for data updates + instant hardware test broadcast sync
   useEffect(() => {
@@ -1578,7 +1659,10 @@ const App: React.FC = () => {
       setSession(newSession);
       localStorage.setItem('currentUser_pro', JSON.stringify(user));
       localStorage.setItem('session_pro', JSON.stringify({ ...newSession, user: undefined })); // Persist session type
-      const allowedTabs = navItems.filter(item => item.roles.includes(newType)).map(i => i.id);
+      const userIsSupervisor = user.specialty === 'Fiscal de Vendas' || Boolean(user.isSalesSupervisor);
+      const allowedTabs = navItems
+        .filter(item => item.roles.includes(newType) || (item.id === 'estoque' && userIsSupervisor))
+        .map(i => i.id);
       if (!allowedTabs.includes(activeTab)) {
         setActiveTab('vendas');
       }
@@ -1779,59 +1863,8 @@ const App: React.FC = () => {
     );
   }
 
-  // Menu lateral (celular): arrastar da borda esquerda para abrir e arrastar para a esquerda para fechar,
-  // com o menu acompanhando o dedo.
-  const sidebarWidthPx = () => Math.min(window.innerWidth * 0.78, 260);
-  const EDGE_ZONE_PX = 64;
-
-  const handleTouchStart = (e: React.TouchEvent) => {
-    if (window.innerWidth >= 768) return;
-    const t = e.touches[0];
-    const width = sidebarWidthPx();
-    if (!isSidebarOpen && t.clientX <= EDGE_ZONE_PX) {
-      sidebarGesture.current = { mode: 'open', startX: t.clientX, startY: t.clientY, width, locked: false, last: 0 };
-    } else if (isSidebarOpen) {
-      sidebarGesture.current = { mode: 'close', startX: t.clientX, startY: t.clientY, width, locked: false, last: width };
-    } else {
-      sidebarGesture.current = null;
-    }
-  };
-
-  const handleTouchMove = (e: React.TouchEvent) => {
-    const g = sidebarGesture.current;
-    if (!g) return;
-    const t = e.touches[0];
-    const dx = t.clientX - g.startX;
-    const dy = t.clientY - g.startY;
-    if (!g.locked) {
-      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
-      // movimento mais vertical = rolagem da página, não é gesto do menu
-      if (Math.abs(dy) > Math.abs(dx)) { sidebarGesture.current = null; setSidebarDrag(null); return; }
-      g.locked = true;
-    }
-    const raw = g.mode === 'open' ? dx : g.width + dx;
-    const offset = Math.max(0, Math.min(g.width, raw));
-    g.last = offset;
-    setSidebarDrag(offset);
-  };
-
-  const handleTouchEnd = () => {
-    const g = sidebarGesture.current;
-    sidebarGesture.current = null;
-    if (g && g.locked) {
-      if (g.mode === 'open') setIsSidebarOpen(g.last > g.width * 0.35);
-      else setIsSidebarOpen(g.last > g.width * 0.65);
-    }
-    setSidebarDrag(null);
-  };
-
   return (
-    <div 
-      className="h-[100dvh] max-h-[100dvh] overflow-hidden bg-slate-50 font-sans flex flex-col md:flex-row"
-      onTouchStart={handleTouchStart}
-      onTouchMove={handleTouchMove}
-      onTouchEnd={handleTouchEnd}
-    >
+    <div className="h-[100dvh] max-h-[100dvh] overflow-hidden bg-slate-50 font-sans flex flex-col md:flex-row">
       <aside className={`${isFullscreen ? 'hidden' : 'hidden md:flex'} flex-col ${isSidebarCollapsed ? 'w-0 p-0 border-none opacity-0 pointer-events-none overflow-hidden' : 'w-72 p-6 opacity-100 overflow-y-auto'} bg-slate-900 text-white h-[100dvh] sticky top-0 transition-all duration-300 ease-in-out hide-scrollbar [&::-webkit-scrollbar]:hidden`}>
         <div className="flex items-center justify-between mb-8 min-w-[240px]">
           <div className="flex items-center gap-3 overflow-hidden animate-in fade-in">
@@ -2007,42 +2040,29 @@ const App: React.FC = () => {
 
         {/* Mobile Top Header */}
         {!isFullscreen && (
-          <div className="md:hidden sticky top-0 flex items-center justify-between bg-white border-b border-slate-100 px-3 py-2 shrink-0 z-30 shadow-sm gap-2">
-            <div className="flex items-center gap-2 min-w-0 flex-1">
-              <button
-                id="tour-mobile-header-menu"
-                type="button"
-                onClick={() => setIsSidebarOpen(true)}
+          <div id="mobile-top-header" className="md:hidden sticky top-0 flex items-center justify-between bg-white border-b border-slate-100 px-3 py-2 shrink-0 z-30 shadow-sm gap-2">
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              <div
                 style={{ backgroundColor: currentSegment === 'farmacia' ? '#0d9488' : undefined }}
-                className="w-10 h-10 bg-blue-600 rounded-xl flex items-center justify-center text-white font-bold text-xs shadow-md shadow-blue-500/20 active:scale-95 transition-all overflow-hidden border-2 border-white ring-2 ring-blue-500/30 cursor-pointer shrink-0"
-                title="Toque na foto para abrir o menu lateral"
+                className="w-9 h-9 bg-blue-600 rounded-xl flex items-center justify-center text-white font-bold text-xs shadow-sm overflow-hidden border border-slate-100 shrink-0"
               >
                 {settings.logoUrl ? (
-                  <img src={settings.logoUrl} className="w-full h-full object-cover rounded-lg" alt={settings.storeName} />
+                  <img src={settings.logoUrl} className="w-full h-full object-cover rounded-xl" alt={settings.storeName} />
                 ) : currentSegment === 'farmacia' ? (
                   <img 
                     src="https://images.unsplash.com/photo-1587854692152-cbe660dbde88?auto=format&fit=crop&w=160&q=80" 
                     alt="Farmácia" 
-                    className="w-full h-full object-cover rounded-lg" 
+                    className="w-full h-full object-cover rounded-xl" 
                   />
-                ) : (
+                ) : currentSegment === 'assistencia_tecnica' ? (
                   <Smartphone size={18} />
+                ) : (
+                  <segmentConfig.icon size={18} />
                 )}
-              </button>
-              <div 
-                onClick={() => setIsSidebarOpen(true)} 
-                className="cursor-pointer flex flex-col justify-center select-none min-w-0"
-              >
-                <span className="font-black text-xs uppercase tracking-tight text-slate-900 truncate max-w-[140px] leading-tight">
-                  {settings.storeName}
-                </span>
-                <span 
-                  style={{ color: currentSegment === 'farmacia' ? '#0d9488' : undefined }}
-                  className="text-[9px] font-bold text-blue-600 tracking-wider flex items-center gap-0.5 leading-tight mt-0.5"
-                >
-                  Abrir Menu ▾
-                </span>
               </div>
+              <span className="font-black text-xs uppercase tracking-tight text-slate-900 truncate leading-tight">
+                {settings.storeName}
+              </span>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
               {session?.impersonatedBySuper && (
@@ -2148,18 +2168,6 @@ const App: React.FC = () => {
           />
         )}
 
-        {/* Alça lateral: só o arraste da borda abre o menu (toque não abre) */}
-        {!isFullscreen && (
-          <div
-            className="md:hidden fixed left-0 top-1/2 -translate-y-1/2 z-30 pointer-events-none select-none py-2 pr-2"
-            aria-hidden="true"
-          >
-            <div className="w-2.5 h-16 bg-blue-600/70 rounded-r-xl shadow-md shadow-blue-600/30 flex items-center justify-center">
-              <div className="w-0.5 h-6 bg-white/90 rounded-full"></div>
-            </div>
-          </div>
-        )}
-
         <div 
           id="app-main-scroll-container" 
           className={`flex-1 min-h-0 overscroll-y-contain max-w-none mx-auto w-full relative z-10 animate-in fade-in duration-700 hide-scrollbar [&::-webkit-scrollbar]:hidden ${
@@ -2167,7 +2175,7 @@ const App: React.FC = () => {
               ? 'p-0 overflow-hidden w-full h-full flex flex-col min-h-0'
               : activeTab === 'vendas'
               ? 'overflow-hidden p-3 pb-0 lg:p-2 h-full flex flex-col min-h-0'
-              : `overflow-y-auto p-4 pt-4 pb-6 md:pt-6 md:pb-4 ${isSidebarCollapsed ? 'md:pl-6' : 'md:pl-6'}`
+              : `overflow-y-auto p-4 pt-4 pb-28 md:pt-6 md:pb-4 ${isSidebarCollapsed ? 'md:pl-6' : 'md:pl-6'}`
           }`}
         >
           {activeTab === 'os' && (
@@ -2222,6 +2230,7 @@ const App: React.FC = () => {
               onUpdateSettings={saveSettings} 
               maxProducts={session.maxProducts} 
               tenantId={session.tenantId || ''} 
+              currentUser={currentUser}
               aiEnabled={!isAiGloballyDisabled && session.enabledFeatures?.aiFeature !== false}
               enabledFeatures={session.enabledFeatures}
             />
@@ -2261,6 +2270,8 @@ const App: React.FC = () => {
               serviceOrders={orders.filter(o => !o.isDeleted)} 
               products={products}
               currentUser={currentUser}
+              settings={settings}
+              onUpdateSettings={saveSettings}
             />
           )}
           {activeTab === 'ferramentas' && <ToolsTab settings={settings} currentUser={currentUser} tenantId={session.tenantId || ''} />}
@@ -2293,125 +2304,183 @@ const App: React.FC = () => {
             />
           )}
         </div>
-      </main>
 
-      {(isSidebarOpen || sidebarDrag !== null) && (() => {
-        const sbW = sidebarWidthPx();
-        const offsetNow = sidebarDrag !== null ? sidebarDrag : (isSidebarOpen ? sbW : 0);
-        return (
-        <div className="fixed inset-0 bg-transparent z-50 flex justify-start md:hidden">
-          <div className="absolute inset-0 bg-slate-900/25 backdrop-blur-[2px]" style={{ opacity: sbW ? offsetNow / sbW : 1, transition: sidebarDrag !== null ? 'none' : 'opacity 260ms ease-out' }} onClick={() => setIsSidebarOpen(false)}></div>
-          <div className="relative w-[78vw] max-w-[260px] h-full bg-slate-50 text-slate-900 p-4 sm:p-5 flex flex-col shadow-2xl border-r border-slate-200/90 rounded-r-3xl overflow-hidden" style={{ transform: `translateX(${offsetNow - sbW}px)`, transition: sidebarDrag !== null ? 'none' : 'transform 260ms ease-out' }}>
-            <div className="flex justify-between items-center mb-4 shrink-0">
-              <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Navegação</span>
-              <button onClick={() => setIsSidebarOpen(false)} className="p-1.5 text-slate-500 hover:text-slate-900 transition-colors bg-white border border-slate-200 rounded-full active:scale-90 shadow-xs">
-                <X size={18} />
-              </button>
-            </div>
+        {/* MENU FIXO INFERIOR MOBILE (4 abas visíveis com Vendas destacada no centro + botão Mais) */}
+        {!isFullscreen && visibleNavItems.length > 0 && (() => {
+          const salesNavItem = visibleNavItems.find(item => item.id === 'vendas') || null;
+          const otherNavItems = salesNavItem ? visibleNavItems.filter(item => item.id !== 'vendas') : visibleNavItems;
+          const leftTabs = salesNavItem ? otherNavItems.slice(0, 2) : otherNavItems.slice(0, 4);
+          const rightTab = salesNavItem ? otherNavItems[2] : undefined;
+          const mobileMoreTabs = salesNavItem ? otherNavItems.slice(3) : otherNavItems.slice(4);
+          const activeColor = currentSegment === 'assistencia_tecnica' ? '#2563eb' : segmentConfig.themePrimary;
+          const isMoreActive = mobileMoreTabs.some(item => item.id === activeTab);
+          const totalCols = salesNavItem && !rightTab ? 'grid-cols-4' : 'grid-cols-5';
 
-            <div className="flex items-center gap-3 p-3 bg-white rounded-2xl mb-4 border border-slate-200/80 shadow-xs shrink-0">
-              <div 
-                className="w-10 h-10 rounded-xl flex items-center justify-center text-white shadow-md shrink-0 overflow-hidden"
-                style={{ backgroundColor: currentSegment === 'assistencia_tecnica' ? '#2563eb' : segmentConfig.themePrimary }}
+          const renderRegularMobileTab = (item: typeof visibleNavItems[number]) => {
+            const isActive = activeTab === item.id;
+            return (
+              <button
+                key={`mobile-bottom-${item.id}`}
+                type="button"
+                onClick={() => {
+                  setActiveTab(item.id as Tab);
+                  setIsMobileMoreOpen(false);
+                }}
+                style={isActive ? { color: activeColor } : undefined}
+                className={`flex flex-col items-center justify-center gap-1 h-full px-1 rounded-xl transition-all active:scale-95 min-w-0 ${
+                  isActive ? 'font-black' : 'text-slate-400 font-bold hover:text-slate-600'
+                }`}
               >
-                {settings.logoUrl ? (
-                  <img src={settings.logoUrl} className="w-full h-full object-cover rounded-xl" alt="Logo" />
-                ) : currentSegment === 'assistencia_tecnica' ? (
-                  <Smartphone size={20} />
-                ) : (
-                  <segmentConfig.icon size={20} />
-                )}
-              </div>
-              <div className="min-w-0 flex-1">
-                <h3 className="text-[11px] font-black text-slate-900 uppercase tracking-tight truncate">{settings.storeName}</h3>
-                <p className="text-[8px] font-bold text-slate-500 uppercase tracking-widest truncate">
-                  {currentSegment !== 'assistencia_tecnica' ? `${segmentConfig.shortName} • ` : ''}
-                  {currentUser.role === 'admin' ? 'Administrador' : 'Colaborador'}
-                </p>
-              </div>
-            </div>
+                <div
+                  style={isActive ? { backgroundColor: `${activeColor}15` } : undefined}
+                  className="w-9 h-6 rounded-full flex items-center justify-center transition-colors shrink-0"
+                >
+                  <item.icon size={17} strokeWidth={isActive ? 2.4 : 2} />
+                </div>
+                <span className="text-[8.5px] uppercase tracking-tight truncate max-w-full leading-none">
+                  {item.label}
+                </span>
+              </button>
+            );
+          };
 
-            <div className="mb-3 px-1">
-              <ConnectionStatusTag className="w-full justify-center py-2" />
-            </div>
+          return (
+            <>
+              <nav
+                id="tour-mobile-nav"
+                aria-label="Menu inferior mobile"
+                className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200/90 shadow-[0_-6px_20px_rgba(15,23,42,0.06)] overflow-visible"
+              >
+                <div className={`grid ${totalCols} h-[60px] px-1 items-center overflow-visible`}>
+                  {leftTabs.map(renderRegularMobileTab)}
 
-            <nav id="tour-mobile-nav" className="flex-1 space-y-1.5 overflow-y-auto overflow-x-hidden pr-1">
-               {visibleNavItems.map((item, idx) => {
-                const isActive = activeTab === item.id;
-                return (
-                  <button 
-                    key={`nav-mobile-sidebar-${item.id}-${idx}`} 
-                    onClick={() => { setActiveTab(item.id as Tab); setIsSidebarOpen(false); }} 
-                    style={isActive && currentSegment !== 'assistencia_tecnica' ? { backgroundColor: segmentConfig.themePrimary } : undefined}
-                    className={`w-full flex items-center gap-3 px-3.5 py-3 rounded-xl font-black text-[10px] uppercase tracking-widest transition-all ${
-                      isActive 
-                        ? currentSegment === 'assistencia_tecnica' ? 'bg-blue-600 text-white shadow-md shadow-blue-600/30' : 'text-white shadow-md' 
-                        : 'text-slate-700 hover:text-slate-900 bg-white hover:bg-slate-100 border border-slate-200/60'
+                  {salesNavItem && (() => {
+                    const isSalesActive = activeTab === 'vendas';
+                    return (
+                      <button
+                        key="mobile-bottom-vendas-center"
+                        type="button"
+                        onClick={() => {
+                          setActiveTab('vendas');
+                          setIsMobileMoreOpen(false);
+                        }}
+                        className="flex flex-col items-center justify-end pb-1.5 h-full px-1 relative group active:scale-95 transition-transform min-w-0"
+                      >
+                        <div
+                          id="mobile-nav-center-sales"
+                          className={`-mt-5 w-12 h-12 rounded-2xl flex items-center justify-center border-[3px] border-white transition-all ${
+                            isSalesActive
+                              ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-600/40 ring-4 ring-emerald-500/25 scale-105'
+                              : 'bg-emerald-500 text-white shadow-md shadow-emerald-500/30 hover:bg-emerald-600'
+                          }`}
+                        >
+                          <salesNavItem.icon size={21} strokeWidth={2.4} />
+                        </div>
+                        <span className={`text-[8.5px] uppercase tracking-tight truncate max-w-full leading-none mt-1 ${
+                          isSalesActive ? 'text-emerald-700 font-black' : 'text-emerald-600 font-extrabold'
+                        }`}>
+                          {salesNavItem.label}
+                        </span>
+                      </button>
+                    );
+                  })()}
+
+                  {rightTab && renderRegularMobileTab(rightTab)}
+
+                  <button
+                    type="button"
+                    onClick={() => setIsMobileMoreOpen(prev => !prev)}
+                    style={(isMobileMoreOpen || isMoreActive) ? { color: activeColor } : undefined}
+                    className={`flex flex-col items-center justify-center gap-1 h-full px-1 rounded-xl transition-all active:scale-95 min-w-0 ${
+                      (isMobileMoreOpen || isMoreActive) ? 'font-black' : 'text-slate-400 font-bold hover:text-slate-600'
                     }`}
                   >
-                    <item.icon size={17} className={isActive ? 'animate-pulse' : 'text-slate-400'} />
-                    <span>{item.label}</span>
-                  </button>
-                );
-              })}
-
-              {!isActuallyInstalled && (
-                <div className="pt-2">
-                  <button 
-                    type="button" 
-                    onClick={() => {
-                      setIsSidebarOpen(false);
-                      setIsInstallModalOpen(true);
-                    }}
-                    className="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl font-black text-[10px] uppercase tracking-wider bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/20 active:scale-95 transition-all"
-                  >
-                    <Download size={15} />
-                    <span>Instalar App no Celular</span>
+                    <div
+                      style={(isMobileMoreOpen || isMoreActive) ? { backgroundColor: `${activeColor}15` } : undefined}
+                      className="w-9 h-6 rounded-full flex items-center justify-center transition-colors relative shrink-0"
+                    >
+                      <MoreHorizontal size={18} strokeWidth={(isMobileMoreOpen || isMoreActive) ? 2.4 : 2} />
+                      {isMoreActive && (
+                        <span
+                          style={{ backgroundColor: activeColor }}
+                          className="absolute top-0.5 right-1 w-1.5 h-1.5 rounded-full"
+                        />
+                      )}
+                    </div>
+                    <span className="text-[8.5px] uppercase tracking-tight leading-none">
+                      Mais
+                    </span>
                   </button>
                 </div>
-              )}
-            </nav>
+              </nav>
 
-            <div className="mt-3 pt-3 border-t border-slate-200/80 shrink-0 space-y-2">
-              {session?.subscriptionStatus === 'trial' && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsSidebarOpen(false);
-                    setIsSubscriptionModalOpen(true);
-                  }}
-                  className="w-full py-2.5 px-3 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-slate-950 font-black text-[10px] uppercase tracking-wider rounded-xl shadow-md transition-all active:scale-95 flex items-center justify-center gap-1.5"
-                >
-                  <Sparkles size={13} className="animate-pulse" />
-                  <span>Assinar um Plano</span>
-                  <ArrowRight size={13} />
-                </button>
+              {isMobileMoreOpen && (
+                <div data-mobile-more-sheet="true" className="md:hidden fixed inset-0 z-50 flex flex-col justify-end">
+                  <div
+                    className="absolute inset-0 bg-slate-950/45 backdrop-blur-[2px]"
+                    onClick={() => setIsMobileMoreOpen(false)}
+                  />
+                  <div className="relative bg-white rounded-t-3xl border-t border-slate-200 shadow-2xl px-4 pt-4 pb-6 max-h-[75dvh] flex flex-col animate-in slide-in-from-bottom duration-200">
+                    <div className="w-10 h-1 bg-slate-200 rounded-full mx-auto mb-3 shrink-0" />
+                    <div className="flex items-center justify-between mb-3 shrink-0">
+                      <div>
+                        <h3 className="text-xs font-black uppercase tracking-wider text-slate-900">
+                          Outras Abas
+                        </h3>
+                        <p className="text-[10px] font-medium text-slate-400">
+                          Selecione uma seção para abrir
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setIsMobileMoreOpen(false)}
+                        className="p-2 bg-slate-100 text-slate-500 hover:text-slate-800 rounded-full active:scale-90 transition-transform"
+                        aria-label="Fechar lista de abas"
+                      >
+                        <X size={16} />
+                      </button>
+                    </div>
+
+                    <div className="overflow-y-auto space-y-1.5 pr-0.5">
+                      {mobileMoreTabs.length > 0 ? (
+                        mobileMoreTabs.map((item) => {
+                          const isActive = activeTab === item.id;
+                          return (
+                            <button
+                              key={`mobile-more-${item.id}`}
+                              type="button"
+                              onClick={() => {
+                                setActiveTab(item.id as Tab);
+                                setIsMobileMoreOpen(false);
+                              }}
+                              style={isActive ? { backgroundColor: activeColor } : undefined}
+                              className={`w-full flex items-center justify-between px-4 py-3.5 rounded-2xl font-black text-[11px] uppercase tracking-wider transition-all active:scale-[0.98] ${
+                                isActive
+                                  ? 'text-white shadow-md'
+                                  : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200/70'
+                              }`}
+                            >
+                              <div className="flex items-center gap-3">
+                                <item.icon size={18} className={isActive ? 'text-white' : 'text-slate-500'} />
+                                <span>{item.label}</span>
+                              </div>
+                              <ChevronRight size={16} className={isActive ? 'text-white/80' : 'text-slate-400'} />
+                            </button>
+                          );
+                        })
+                      ) : (
+                        <p className="text-center text-xs text-slate-400 py-4 font-medium">
+                          Todas as abas disponíveis já estão na barra inferior.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </div>
               )}
-              {session?.impersonatedBySuper && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsSidebarOpen(false);
-                    returnToSuperAdmin();
-                  }}
-                  className="w-full flex items-center justify-center gap-2 px-4 py-3 text-white font-black text-[10px] uppercase tracking-wider border border-purple-500/40 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 shadow-md transition-all active:scale-95 cursor-pointer"
-                >
-                  <ArrowLeft size={15} />
-                  <span>Voltar ao Painel Super ADM</span>
-                </button>
-              )}
-              <button 
-                onClick={() => setIsLogoutModalOpen(true)} 
-                className="w-full flex items-center justify-center gap-2 px-4 py-3 text-red-600 font-black text-[10px] uppercase tracking-widest border border-red-200 rounded-xl bg-red-50 hover:bg-red-100 transition-all active:scale-95 cursor-pointer"
-              >
-                <LogOut size={16} /> 
-                Sair
-              </button>
-            </div>
-          </div>
-        </div>
-        );
-      })()}
+            </>
+          );
+        })()}
+      </main>
       {renderLogoutModal()}
 
       {/* Modal Interativo de Instalação do App (PWA) no Celular/PC */}
@@ -2435,12 +2504,9 @@ const App: React.FC = () => {
         onOpenInstallModal={() => setIsInstallModalOpen(true)}
         isInstalled={isActuallyInstalled}
         onOpenSidebar={() => {
-          setIsSidebarOpen(true);
           setIsSidebarCollapsed(false);
         }}
-        onCloseSidebar={() => {
-          setIsSidebarOpen(false);
-        }}
+        onCloseSidebar={() => {}}
         tenantId={session?.tenantId}
       />
 

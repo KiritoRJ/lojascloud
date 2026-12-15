@@ -366,11 +366,33 @@ export default async function handler(req: any, res: any) {
     try {
       const hashedPassword = await hashPassword(String(adminPasswordPlain).trim());
       
-      const trialDays = 7;
-      const expiresAt = new Date();
-      expiresAt.setDate(expiresAt.getDate() + trialDays);
+      let configuredTrialDays = 7;
+      let trialLimits = { maxUsers: 1000, maxOS: 1000, maxProducts: 1000 };
+      try {
+        const { data: globalPlansRow } = await supabase
+          .from('cloud_data')
+          .select('data_json')
+          .eq('tenant_id', 'SYSTEM')
+          .eq('store_key', 'global_plans')
+          .maybeSingle();
+        const trialPlan = globalPlansRow?.data_json?.trial;
+        if (trialPlan) {
+          const parsedDays = Number(trialPlan.trialDays);
+          if (Number.isFinite(parsedDays) && parsedDays > 0) {
+            configuredTrialDays = Math.floor(parsedDays);
+          }
+          trialLimits = {
+            maxUsers: Number(trialPlan.maxUsers) || 1000,
+            maxOS: Number(trialPlan.maxOS) || 1000,
+            maxProducts: Number(trialPlan.maxProducts) || 1000,
+          };
+        }
+      } catch (_) {}
 
-      const trialLimits = { maxUsers: 1000, maxOS: 1000, maxProducts: 1000 };
+      const requestedDays = Number(req.body?.trialDays);
+      const trialDays = Number.isFinite(requestedDays) && requestedDays > 0 ? Math.floor(requestedDays) : configuredTrialDays;
+      const createdAt = new Date();
+      const expiresAt = new Date(createdAt.getTime() + trialDays * 24 * 60 * 60 * 1000);
 
       const { error: tError } = await supabase
         .from('tenants')
@@ -378,7 +400,7 @@ export default async function handler(req: any, res: any) {
           id: id,
           store_name: storeName,
           logo_url: logoUrl,
-          created_at: new Date().toISOString(),
+          created_at: createdAt.toISOString(),
           subscription_status: 'trial',
           subscription_expires_at: expiresAt.toISOString(),
           phone_number: phoneNumber,

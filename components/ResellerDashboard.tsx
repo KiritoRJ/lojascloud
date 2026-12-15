@@ -259,10 +259,8 @@ export const ResellerDashboard: React.FC<ResellerDashboardProps> = ({
         yearly: yearlyPrice
       });
 
-      // Calcula data de validade inicial (dias de teste)
-      const expires = new Date();
-      expires.setDate(expires.getDate() + trialDays);
-      expires.setHours(23, 59, 59, 999);
+      // Calcula data e horário exato de validade inicial (dias de teste)
+      const expires = new Date(Date.now() + trialDays * 24 * 60 * 60 * 1000);
 
       // Vincula metadados de revendedor
       await ResellerService.updateTenantMetadata(tenantId, {

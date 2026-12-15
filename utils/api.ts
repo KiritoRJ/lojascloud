@@ -1262,13 +1262,22 @@ export class OnlineDB {
       if (error) throw error;
       
       const tenantsList = data || [];
-      // Garante que qualquer loja em plano de teste tenha a data de expiração de 7 dias calculada e salva
+      // Garante que qualquer loja em plano de teste tenha a data de expiração calculada conforme o plano global
+      const missingTrialExpiry = tenantsList.some((t: any) => t.subscription_status === 'trial' && !t.subscription_expires_at);
+      let globalTrialDays = 7;
+      if (missingTrialExpiry) {
+        try {
+          const gs: any = await this.getGlobalSettings();
+          const parsedDays = Number(gs?.trial?.trialDays);
+          if (Number.isFinite(parsedDays) && parsedDays > 0) {
+            globalTrialDays = Math.floor(parsedDays);
+          }
+        } catch (_) {}
+      }
       for (const t of tenantsList) {
         if (t.subscription_status === 'trial' && !t.subscription_expires_at) {
           const created = t.created_at ? new Date(t.created_at) : new Date();
-          const trialExp = new Date(created);
-          trialExp.setDate(trialExp.getDate() + 7);
-          trialExp.setHours(23, 59, 59, 999);
+          const trialExp = new Date(created.getTime() + globalTrialDays * 24 * 60 * 60 * 1000);
           t.subscription_expires_at = trialExp.toISOString();
           try {
             await supabase.from('tenants').update({ subscription_expires_at: t.subscription_expires_at }).eq('id', t.id);

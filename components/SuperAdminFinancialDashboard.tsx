@@ -32,6 +32,8 @@ interface SuperAdminFinancialDashboardProps {
   onOpenEditPrices: (tenant: { id: string; name: string; monthly?: number; quarterly?: number; yearly?: number }) => void;
   onOpenEditSub: (tenant: { id: string; name: string; expiresAt: string; status: string; planType?: string }) => void;
   formatDateBR: (dateStr: string | null | undefined) => string;
+  formatDateTimeBR?: (dateStr: string | null | undefined) => string;
+  globalPlans?: any;
 }
 
 export const SuperAdminFinancialDashboard: React.FC<SuperAdminFinancialDashboardProps> = ({
@@ -39,8 +41,19 @@ export const SuperAdminFinancialDashboard: React.FC<SuperAdminFinancialDashboard
   onRefresh,
   onOpenEditPrices,
   onOpenEditSub,
-  formatDateBR
+  formatDateBR,
+  formatDateTimeBR,
+  globalPlans
 }) => {
+  const formatDisplayDateTime = formatDateTimeBR || formatDateBR;
+  const globalTrialDays = useMemo(() => {
+    const days = Number(globalPlans?.trial?.trialDays);
+    return Number.isFinite(days) && days > 0 ? Math.floor(days) : 7;
+  }, [globalPlans]);
+  const globalMonthlyPrice = useMemo(() => {
+    const price = Number(globalPlans?.monthly?.price);
+    return Number.isFinite(price) && price > 0 ? price : 49.90;
+  }, [globalPlans]);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'paid' | 'warning' | 'expired' | 'trial'>('all');
   const [processingTenantId, setProcessingTenantId] = useState<string | null>(null);
@@ -54,32 +67,53 @@ export const SuperAdminFinancialDashboard: React.FC<SuperAdminFinancialDashboard
   // Classifica a situação de pagamento de cada loja
   const enrichedTenants = useMemo(() => {
     const now = new Date();
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
 
     return tenants.map(t => {
       const expiresAt = t.subscription_expires_at ? new Date(t.subscription_expires_at) : null;
       const isTrial = t.subscription_status === 'trial';
-      const monthlyPrice = Number(t.custom_monthly_price) || 79.90;
+      const monthlyPrice = Number(t.custom_monthly_price) || globalMonthlyPrice;
 
       let paymentCategory: 'paid' | 'warning' | 'expired' | 'trial' = 'expired';
       let daysRemaining = 0;
 
-      if (expiresAt) {
-        const diffTime = expiresAt.getTime() - today.getTime();
-        daysRemaining = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+      if (expiresAt && !isNaN(expiresAt.getTime())) {
+        const diffMs = expiresAt.getTime() - now.getTime();
+        const isEndOfDayManual =
+          expiresAt.getHours() === 23 &&
+          expiresAt.getMinutes() === 59 &&
+          expiresAt.getSeconds() === 59;
 
-        if (daysRemaining < 0 || t.subscription_status === 'expired') {
-          paymentCategory = 'expired'; // Vencida
-        } else if (isTrial) {
-          paymentCategory = 'trial'; // Em teste ativo
-        } else if (daysRemaining > 7) {
-          paymentCategory = 'paid'; // Em dia com mais de 7 dias
+        if (isEndOfDayManual) {
+          const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+          const expMidnight = new Date(expiresAt.getFullYear(), expiresAt.getMonth(), expiresAt.getDate());
+          daysRemaining = Math.round((expMidnight.getTime() - todayMidnight.getTime()) / (1000 * 60 * 60 * 24));
+          if (diffMs <= 0 || daysRemaining < 0 || t.subscription_status === 'expired') {
+            paymentCategory = 'expired';
+          } else if (isTrial) {
+            paymentCategory = 'trial';
+          } else if (daysRemaining > 7) {
+            paymentCategory = 'paid';
+          } else {
+            paymentCategory = 'warning';
+          }
         } else {
-          paymentCategory = 'warning'; // A vencer nos próximos 7 dias
+          if (diffMs <= 0 || t.subscription_status === 'expired') {
+            paymentCategory = 'expired';
+            daysRemaining = Math.min(0, Math.floor(diffMs / (1000 * 60 * 60 * 24)));
+          } else {
+            daysRemaining = Math.max(1, Math.ceil(diffMs / (1000 * 60 * 60 * 24)));
+            if (isTrial) {
+              paymentCategory = 'trial';
+            } else if (daysRemaining > 7) {
+              paymentCategory = 'paid';
+            } else {
+              paymentCategory = 'warning';
+            }
+          }
         }
       } else if (isTrial) {
         paymentCategory = 'trial';
-        daysRemaining = 7;
+        daysRemaining = globalTrialDays;
       } else {
         paymentCategory = 'expired';
       }
@@ -91,7 +125,7 @@ export const SuperAdminFinancialDashboard: React.FC<SuperAdminFinancialDashboard
         paymentCategory
       };
     });
-  }, [tenants]);
+  }, [tenants, globalMonthlyPrice, globalTrialDays]);
 
   // Métricas Consolidadas
   const financialMetrics = useMemo(() => {
@@ -168,7 +202,7 @@ export const SuperAdminFinancialDashboard: React.FC<SuperAdminFinancialDashboard
     setTenantToConfirmRenew({
       id: tenant.id,
       store_name: tenant.store_name,
-      monthlyPrice: tenant.monthlyPrice || 79.9,
+      monthlyPrice: tenant.monthlyPrice || globalMonthlyPrice,
       currentExpiryStr: tenant.subscription_expires_at,
       newExpiryStr,
       planType: tenant.last_plan_type
@@ -445,7 +479,7 @@ export const SuperAdminFinancialDashboard: React.FC<SuperAdminFinancialDashboard
                       <span>•</span>
                       <span>Valor: <strong className="text-emerald-400">R$ {t.monthlyPrice.toFixed(2)}/mês</strong></span>
                       <span>•</span>
-                      <span>Vencimento: <strong className={t.paymentCategory === 'expired' ? 'text-red-400' : 'text-slate-300'}>{formatDateBR(t.subscription_expires_at)}</strong></span>
+                      <span>Vencimento: <strong className={t.paymentCategory === 'expired' ? 'text-red-400' : 'text-slate-300'}>{formatDisplayDateTime(t.subscription_expires_at)}</strong></span>
                     </div>
                   </div>
                 </div>
@@ -480,7 +514,7 @@ export const SuperAdminFinancialDashboard: React.FC<SuperAdminFinancialDashboard
                   )}
 
                   {t.paymentCategory === 'trial' && (
-                    <Tooltip content={`Loja em fase de testes gratuitos de 7 dias (expira em ${formatDateBR(t.subscription_expires_at)}).`}>
+                    <Tooltip content={`Loja em fase de testes gratuitos de ${globalTrialDays} ${globalTrialDays === 1 ? 'dia' : 'dias'} (expira em ${formatDisplayDateTime(t.subscription_expires_at)}).`}>
                       <span className="px-3 py-1 bg-purple-500/20 text-purple-300 border border-purple-500/40 rounded-full text-xs font-black uppercase tracking-wider flex items-center gap-1.5 cursor-help">
                         <span>Em Teste ({t.daysRemaining}d)</span>
                       </span>

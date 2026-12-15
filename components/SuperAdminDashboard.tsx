@@ -130,25 +130,116 @@ const SuperAdminDashboard: React.FC<Props> = ({ onLogout, onLoginAs }) => {
 
 
   useEffect(() => {
-    loadTenants();
-    loadGlobalSettings();
+    const initDashboard = async () => {
+      const settings = await loadGlobalSettings();
+      const loadedDays = Number(settings?.trial?.trialDays);
+      const effectiveTrialDays = Number.isFinite(loadedDays) && loadedDays > 0 ? Math.floor(loadedDays) : 7;
+      await loadTenants(effectiveTrialDays);
+    };
+    initDashboard();
   }, []);
+
+  const globalTrialDays = useMemo(() => {
+    const days = Number(globalPlans?.trial?.trialDays);
+    return Number.isFinite(days) && days > 0 ? Math.floor(days) : 7;
+  }, [globalPlans]);
+
+  const globalMonthlyPrice = useMemo(() => {
+    const price = Number(globalPlans?.monthly?.price);
+    return Number.isFinite(price) && price > 0 ? price : 49.90;
+  }, [globalPlans]);
 
   const formatDateBR = (dateStr: string | null | undefined) => {
     if (!dateStr) return 'N/A';
     try {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr.trim())) {
+        const [y, m, d] = dateStr.trim().split('-');
+        return `${d}/${m}/${y}`;
+      }
       const date = new Date(dateStr);
       if (isNaN(date.getTime())) return dateStr;
-      // Usando Intl para garantir o formato DD/MM/YYYY independente do ambiente
       return new Intl.DateTimeFormat('pt-BR', {
         day: '2-digit',
         month: '2-digit',
-        year: 'numeric',
-        timeZone: 'UTC' // Força UTC para evitar problemas de fuso com datas puras
+        year: 'numeric'
       }).format(date);
     } catch (e) {
       return dateStr;
     }
+  };
+
+  const formatDateTimeBR = (dateStr: string | null | undefined) => {
+    if (!dateStr) return 'N/A';
+    try {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr.trim())) {
+        return formatDateBR(dateStr);
+      }
+      const date = new Date(dateStr);
+      if (isNaN(date.getTime())) return dateStr;
+      return new Intl.DateTimeFormat('pt-BR', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit'
+      }).format(date).replace(', ', ' às ');
+    } catch (e) {
+      return dateStr;
+    }
+  };
+
+  const getTenantSubInfo = (t: any) => {
+    const now = new Date();
+    const expiresAt = t.subscription_expires_at ? new Date(t.subscription_expires_at) : null;
+    const isTrial = t.subscription_status === 'trial';
+    const monthlyPrice = Number(t.custom_monthly_price) || globalMonthlyPrice;
+
+    let paymentCategory: 'paid' | 'warning' | 'expired' | 'trial' = 'expired';
+    let daysRemaining = 0;
+
+    if (expiresAt && !isNaN(expiresAt.getTime())) {
+      const diffMs = expiresAt.getTime() - now.getTime();
+      const isEndOfDayManual =
+        expiresAt.getHours() === 23 &&
+        expiresAt.getMinutes() === 59 &&
+        expiresAt.getSeconds() === 59;
+
+      if (isEndOfDayManual) {
+        const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        const expMidnight = new Date(expiresAt.getFullYear(), expiresAt.getMonth(), expiresAt.getDate());
+        daysRemaining = Math.round((expMidnight.getTime() - todayMidnight.getTime()) / (1000 * 60 * 60 * 24));
+        if (diffMs <= 0 || daysRemaining < 0 || t.subscription_status === 'expired') {
+          paymentCategory = 'expired';
+        } else if (isTrial) {
+          paymentCategory = 'trial';
+        } else if (daysRemaining > 7) {
+          paymentCategory = 'paid';
+        } else {
+          paymentCategory = 'warning';
+        }
+      } else {
+        if (diffMs <= 0 || t.subscription_status === 'expired') {
+          paymentCategory = 'expired';
+          daysRemaining = Math.min(0, Math.floor(diffMs / (1000 * 60 * 60 * 24)));
+        } else {
+          daysRemaining = Math.max(1, Math.ceil(diffMs / (1000 * 60 * 60 * 24)));
+          if (isTrial) {
+            paymentCategory = 'trial';
+          } else if (daysRemaining > 7) {
+            paymentCategory = 'paid';
+          } else {
+            paymentCategory = 'warning';
+          }
+        }
+      }
+    } else if (isTrial) {
+      paymentCategory = 'trial';
+      daysRemaining = globalTrialDays;
+    } else {
+      paymentCategory = 'expired';
+    }
+
+    return { paymentCategory, daysRemaining, monthlyPrice };
   };
 
   const loadGlobalSettings = async () => {
@@ -158,9 +249,10 @@ const SuperAdminDashboard: React.FC<Props> = ({ onLogout, onLoginAs }) => {
       const status = await OnlineDB.getAISystemStatus();
       setSystemAiStatus(status);
     } catch (_) {}
+    return settings;
   };
 
-  const loadTenants = async () => {
+  const loadTenants = async (overrideTrialDays?: number) => {
     setIsLoading(true);
     try {
       const data = await OnlineDB.getTenants();
@@ -171,7 +263,32 @@ const SuperAdminDashboard: React.FC<Props> = ({ onLogout, onLoginAs }) => {
         !t.store_name?.toLowerCase().includes('system settings') &&
         !t.store_name?.toLowerCase().includes('sistem settings')
       );
-      setTenants(filteredData);
+
+      const effectiveTrialDays = overrideTrialDays || globalTrialDays;
+      const normalizedData = await Promise.all(
+        filteredData.map(async (t: any) => {
+          if (t.subscription_status !== 'trial' || !t.created_at) return t;
+          const created = new Date(t.created_at);
+          if (isNaN(created.getTime())) return t;
+          const exp = t.subscription_expires_at ? new Date(t.subscription_expires_at) : null;
+          const exactExpiryMs = created.getTime() + effectiveTrialDays * 24 * 60 * 60 * 1000;
+          const isLegacyUtcEndOfDay =
+            !exp ||
+            isNaN(exp.getTime()) ||
+            (exp.getUTCMinutes() === 59 && exp.getUTCSeconds() === 59 && Math.abs(exp.getTime() - exactExpiryMs) > 60000);
+
+          if (isLegacyUtcEndOfDay) {
+            const exactExpiry = new Date(exactExpiryMs).toISOString();
+            try {
+              await OnlineDB.setSubscriptionDate(t.id, exactExpiry, 'trial');
+            } catch (_) {}
+            return { ...t, subscription_expires_at: exactExpiry };
+          }
+          return t;
+        })
+      );
+
+      setTenants(normalizedData);
     } catch (e) {
       console.error("Erro ao carregar lojas", e);
     } finally {
@@ -248,7 +365,7 @@ const SuperAdminDashboard: React.FC<Props> = ({ onLogout, onLoginAs }) => {
         logoUrl: formData.logoUrl,
         phoneNumber: formData.phoneNumber,
         businessSegment: formData.businessSegment,
-        trialDays: 7
+        trialDays: globalTrialDays
       });
 
       if (result.success) {
@@ -313,6 +430,24 @@ const SuperAdminDashboard: React.FC<Props> = ({ onLogout, onLoginAs }) => {
     setIsSaving(true);
     const res = await OnlineDB.updateGlobalSettings(globalPlans);
     if (res.success) {
+      try {
+        localStorage.setItem('lc_global_trial_days', String(globalTrialDays));
+      } catch {}
+      // Recalcula validade das lojas em período de teste com base no horário exato de criação + dias do plano global
+      const trialTenants = tenants.filter(t => t.subscription_status === 'trial');
+      if (trialTenants.length > 0) {
+        await Promise.all(
+          trialTenants.map(async (t) => {
+            const created = t.created_at ? new Date(t.created_at) : new Date();
+            if (isNaN(created.getTime())) return;
+            const newExpiry = new Date(created.getTime() + globalTrialDays * 24 * 60 * 60 * 1000).toISOString();
+            try {
+              await OnlineDB.setSubscriptionDate(t.id, newExpiry, 'trial');
+            } catch (_) {}
+          })
+        );
+        await loadTenants();
+      }
       const status = await OnlineDB.getAISystemStatus();
       setSystemAiStatus(status);
       setIsEditingGlobal(false);
@@ -473,7 +608,7 @@ const SuperAdminDashboard: React.FC<Props> = ({ onLogout, onLoginAs }) => {
     baseDate.setDate(baseDate.getDate() + 30);
     const newExpiry = baseDate.toISOString();
 
-    const monthlyPrice = Number(tenant.custom_monthly_price ?? globalPlans?.monthlyPlan?.price ?? 79.9);
+    const monthlyPrice = Number(tenant.custom_monthly_price ?? globalMonthlyPrice);
 
     setTenantToConfirmRenew({
       id: tenant.id,
@@ -536,21 +671,8 @@ const SuperAdminDashboard: React.FC<Props> = ({ onLogout, onLoginAs }) => {
 
     if (tenantStatusFilter === 'all') return true;
 
-    const now = new Date();
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const expiresAt = t.subscription_expires_at ? new Date(t.subscription_expires_at) : null;
-    const isTrial = t.subscription_status === 'trial';
-    const diffDays = expiresAt ? Math.ceil((expiresAt.getTime() - today.getTime()) / (1000 * 60 * 60 * 24)) : 0;
-    const isExpired = (!expiresAt && !isTrial) || (expiresAt && diffDays < 0) || t.subscription_status === 'expired';
-
-    if (tenantStatusFilter === 'trial') return isTrial && !isExpired;
-    if (tenantStatusFilter === 'expired') return isExpired;
-    if (isTrial) return false;
-
-    if (tenantStatusFilter === 'paid') return diffDays > 7;
-    if (tenantStatusFilter === 'warning') return diffDays >= 0 && diffDays <= 7;
-
-    return true;
+    const { paymentCategory } = getTenantSubInfo(t);
+    return paymentCategory === tenantStatusFilter;
   });
 
   const handleCopyToClipboard = (id: string) => {
@@ -560,34 +682,21 @@ const SuperAdminDashboard: React.FC<Props> = ({ onLogout, onLoginAs }) => {
   };
 
   const stats = useMemo(() => {
-    const now = new Date();
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     let active = 0;
     let expired = 0;
     let warning = 0;
     let trial = 0;
 
     tenants.forEach(t => {
-      const isTrial = t.subscription_status === 'trial';
-      const expiresAt = t.subscription_expires_at ? new Date(t.subscription_expires_at) : null;
-      const isExpired = (!expiresAt && !isTrial) || (expiresAt && expiresAt < today) || t.subscription_status === 'expired';
-
-      if (isExpired) {
-        expired++;
-      } else if (isTrial) {
-        trial++;
-      } else {
-        const diffDays = expiresAt ? Math.ceil((expiresAt.getTime() - today.getTime()) / (1000 * 60 * 60 * 24)) : 0;
-        if (diffDays <= 7) {
-          warning++;
-        } else {
-          active++;
-        }
-      }
+      const { paymentCategory } = getTenantSubInfo(t);
+      if (paymentCategory === 'expired') expired++;
+      else if (paymentCategory === 'trial') trial++;
+      else if (paymentCategory === 'warning') warning++;
+      else active++;
     });
 
     return { active, expired, warning, trial };
-  }, [tenants]);
+  }, [tenants, globalTrialDays, globalMonthlyPrice]);
 
   const activeGatewayLabel = useMemo(() => {
     const gw = globalPlans?.activePaymentGateway || 'mercadopago';
@@ -600,8 +709,8 @@ const SuperAdminDashboard: React.FC<Props> = ({ onLogout, onLoginAs }) => {
   }, [globalPlans]);
 
   const totalMRRPotential = useMemo(() => {
-    return tenants.reduce((acc, t) => acc + (Number(t.custom_monthly_price) || 79.90), 0);
-  }, [tenants]);
+    return tenants.reduce((acc, t) => acc + (Number(t.custom_monthly_price) || globalMonthlyPrice), 0);
+  }, [tenants, globalMonthlyPrice]);
 
   return (
     <div className="min-h-screen bg-slate-950 text-white p-4 sm:p-8 font-sans">
@@ -723,7 +832,9 @@ const SuperAdminDashboard: React.FC<Props> = ({ onLogout, onLoginAs }) => {
             onRefresh={loadTenants} 
             onOpenEditPrices={setTenantToEditPrices} 
             onOpenEditSub={setTenantToEditSub} 
-            formatDateBR={formatDateBR} 
+            formatDateBR={formatDateBR}
+            formatDateTimeBR={formatDateTimeBR}
+            globalPlans={globalPlans}
           />
         </main>
       )}
@@ -896,7 +1007,7 @@ const SuperAdminDashboard: React.FC<Props> = ({ onLogout, onLoginAs }) => {
                     <Sparkles size={16} className="text-indigo-400" />
                   </div>
                   <p className="text-2xl sm:text-3xl font-black text-white mt-1 sm:mt-2">{stats.trial}</p>
-                  <p className="text-[10px] text-indigo-300/80 mt-1 font-bold">Teste grátis de 7 dias</p>
+                  <p className="text-[10px] text-indigo-300/80 mt-1 font-bold">Teste grátis de {globalTrialDays} {globalTrialDays === 1 ? 'dia' : 'dias'}</p>
                 </div>
               </Tooltip>
             </div>
@@ -1016,33 +1127,7 @@ const SuperAdminDashboard: React.FC<Props> = ({ onLogout, onLoginAs }) => {
             {/* LISTAGEM DE EMPRESAS COM CONTROLE DE MENSALIDADE */}
             <div className="grid gap-3 sm:gap-4">
               {filteredTenants.map((t, idx) => {
-                const now = new Date();
-                const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-                const expiresAt = t.subscription_expires_at ? new Date(t.subscription_expires_at) : null;
-                const isTrial = t.subscription_status === 'trial';
-                const monthlyPrice = Number(t.custom_monthly_price) || 79.90;
-
-                let paymentCategory: 'paid' | 'warning' | 'expired' | 'trial' = 'expired';
-                let daysRemaining = 0;
-
-                if (expiresAt) {
-                  const diffTime = expiresAt.getTime() - today.getTime();
-                  daysRemaining = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-                  if (daysRemaining < 0 || t.subscription_status === 'expired') {
-                    paymentCategory = 'expired';
-                  } else if (isTrial) {
-                    paymentCategory = 'trial';
-                  } else if (daysRemaining > 7) {
-                    paymentCategory = 'paid';
-                  } else {
-                    paymentCategory = 'warning';
-                  }
-                } else if (isTrial) {
-                  paymentCategory = 'trial';
-                  daysRemaining = 7;
-                } else {
-                  paymentCategory = 'expired';
-                }
+                const { paymentCategory, daysRemaining, monthlyPrice } = getTenantSubInfo(t);
 
                 return (
                   <div 
@@ -1066,7 +1151,7 @@ const SuperAdminDashboard: React.FC<Props> = ({ onLogout, onLoginAs }) => {
                           
                           {/* BADGE DE SITUAÇÃO DA MENSALIDADE */}
                           {paymentCategory === 'paid' && (
-                            <Tooltip content={`Mensalidade quitada! Vencimento em ${formatDateBR(t.subscription_expires_at)} (faltam ${daysRemaining} dias).`}>
+                            <Tooltip content={`Mensalidade quitada! Vencimento em ${formatDateTimeBR(t.subscription_expires_at)} (faltam ${daysRemaining} dias).`}>
                               <span className="px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center gap-1">
                                 <CheckCircle2 size={10} />
                                 <span>Em Dia ({daysRemaining}d)</span>
@@ -1075,7 +1160,7 @@ const SuperAdminDashboard: React.FC<Props> = ({ onLogout, onLoginAs }) => {
                           )}
 
                           {paymentCategory === 'warning' && (
-                            <Tooltip content={`Atenção: A mensalidade desta loja vence em ${daysRemaining} dia${daysRemaining !== 1 ? 's' : ''} (${formatDateBR(t.subscription_expires_at)}).`}>
+                            <Tooltip content={`Atenção: A mensalidade desta loja vence em ${daysRemaining} dia${daysRemaining !== 1 ? 's' : ''} (${formatDateTimeBR(t.subscription_expires_at)}).`}>
                               <span className="px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-500/30 flex items-center gap-1 animate-pulse">
                                 <Clock size={10} />
                                 <span>Vence em {daysRemaining}d</span>
@@ -1084,7 +1169,7 @@ const SuperAdminDashboard: React.FC<Props> = ({ onLogout, onLoginAs }) => {
                           )}
 
                           {paymentCategory === 'expired' && (
-                            <Tooltip content={`Mensalidade vencida! Expirou em ${formatDateBR(t.subscription_expires_at)}. Clique no botão '+30 Dias' para registrar a quitação.`}>
+                            <Tooltip content={`Mensalidade vencida! Expirou em ${formatDateTimeBR(t.subscription_expires_at)}. Clique no botão '+30 Dias' para registrar a quitação.`}>
                               <span className="px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-red-500/20 text-red-300 border border-red-500/30 flex items-center gap-1">
                                 <AlertTriangle size={10} />
                                 <span>Vencida há {Math.abs(daysRemaining)}d</span>
@@ -1093,7 +1178,7 @@ const SuperAdminDashboard: React.FC<Props> = ({ onLogout, onLoginAs }) => {
                           )}
 
                           {paymentCategory === 'trial' && (
-                            <Tooltip content={`Esta loja está em período de avaliação gratuita de 7 dias (expira em ${formatDateBR(t.subscription_expires_at)}).`}>
+                            <Tooltip content={`Esta loja está em período de avaliação gratuita de ${globalTrialDays} ${globalTrialDays === 1 ? 'dia' : 'dias'} (expira em ${formatDateTimeBR(t.subscription_expires_at)}).`}>
                               <span className="px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 flex items-center gap-1">
                                 <Sparkles size={10} />
                                 <span>Em Teste ({daysRemaining}d)</span>
@@ -1102,7 +1187,7 @@ const SuperAdminDashboard: React.FC<Props> = ({ onLogout, onLoginAs }) => {
                           )}
 
                           {/* TAG DE VALOR DA MENSALIDADE */}
-                          <Tooltip content={`Valor da mensalidade cobrada desta loja: R$ ${monthlyPrice.toFixed(2)}/mês. Clique no ícone de cifrão ($) para personalizar.`}>
+                          <Tooltip content={`Valor da mensalidade cobrada desta loja: R$ ${monthlyPrice.toFixed(2)}/mês (${t.custom_monthly_price ? 'personalizado' : 'plano global'}). Clique no ícone de cifrão ($) para personalizar.`}>
                             <span className="px-2 py-0.5 rounded-lg text-[9px] font-black bg-slate-800 text-slate-300 border border-slate-700">
                               R$ {monthlyPrice.toFixed(2)}/mês
                             </span>
@@ -1121,12 +1206,12 @@ const SuperAdminDashboard: React.FC<Props> = ({ onLogout, onLoginAs }) => {
                            <span className="opacity-30">•</span>
                            <div className="flex items-center gap-1">
                              <Calendar size={10} className="text-blue-400" />
-                             <span>Criada: {formatDateBR(t.created_at)}</span>
+                             <span>Criada: {formatDateTimeBR(t.created_at)}</span>
                            </div>
                            <span className="opacity-30">•</span>
                            <div className="flex items-center gap-1">
                              <Clock size={10} className={paymentCategory === 'expired' ? "text-red-500" : paymentCategory === 'warning' ? "text-amber-400" : "text-emerald-400"} />
-                             <span>Vencimento: {formatDateBR(t.subscription_expires_at)}</span>
+                             <span>Vencimento: {formatDateTimeBR(t.subscription_expires_at)}</span>
                            </div>
                         </div>
                       </div>
@@ -1233,7 +1318,11 @@ const SuperAdminDashboard: React.FC<Props> = ({ onLogout, onLoginAs }) => {
                                 status: t.subscription_status || 'trial',
                                 planType: t.last_plan_type
                               });
-                              setNewSubDate(t.subscription_expires_at ? new Date(t.subscription_expires_at).toISOString().split('T')[0] : new Date().toISOString().split('T')[0]);
+                              const expRef = t.subscription_expires_at ? new Date(t.subscription_expires_at) : new Date();
+                              const yyyy = expRef.getFullYear();
+                              const mm = String(expRef.getMonth() + 1).padStart(2, '0');
+                              const dd = String(expRef.getDate()).padStart(2, '0');
+                              setNewSubDate(`${yyyy}-${mm}-${dd}`);
                               setNewPlanType(t.last_plan_type || 'monthly');
                             }}
                             className={`p-2 sm:p-2.5 rounded-lg sm:rounded-xl text-[8px] font-black uppercase tracking-widest border transition-all active:scale-90 cursor-pointer ${
@@ -1363,8 +1452,8 @@ const SuperAdminDashboard: React.FC<Props> = ({ onLogout, onLoginAs }) => {
               <div className="bg-white/10 border border-white/20 rounded-xl sm:rounded-2xl p-3 sm:p-4 flex items-center gap-3 text-white text-left">
                 <Sparkles size={20} className="text-amber-300 shrink-0" />
                 <div>
-                  <p className="text-[10px] sm:text-xs font-black uppercase text-amber-300">Plano de Teste Inicial (7 Dias)</p>
-                  <p className="text-[8px] sm:text-[10px] text-blue-100 font-medium">A loja será cadastrada em período de testes com validade automática de 7 dias a partir da criação.</p>
+                  <p className="text-[10px] sm:text-xs font-black uppercase text-amber-300">Plano de Teste Inicial ({globalTrialDays} {globalTrialDays === 1 ? 'Dia' : 'Dias'})</p>
+                  <p className="text-[8px] sm:text-[10px] text-blue-100 font-medium">A loja será cadastrada em período de testes com validade automática de {globalTrialDays} {globalTrialDays === 1 ? 'dia' : 'dias'} a partir do horário de criação.</p>
                 </div>
               </div>
             </div>
@@ -2040,7 +2129,7 @@ const SuperAdminDashboard: React.FC<Props> = ({ onLogout, onLoginAs }) => {
                     <label className="text-[8px] sm:text-[9px] font-black uppercase tracking-widest text-slate-400 ml-4">Expiração Atual</label>
                     <input 
                       type="text" 
-                      value={formatDateBR(tenantToEditSub.expiresAt)} 
+                      value={formatDateTimeBR(tenantToEditSub.expiresAt)} 
                       disabled 
                       className="w-full bg-slate-100 border-slate-200 rounded-xl sm:rounded-2xl p-4 font-black text-slate-500 text-xs sm:text-sm cursor-not-allowed"
                     />

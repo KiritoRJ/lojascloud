@@ -826,9 +826,8 @@ app.post('/api/auth/register-tenant', async (req, res) => {
     const globalSettings = await OnlineDB.getGlobalSettings();
     const configuredTrialDays = Number(globalSettings.trial?.trialDays) || 7;
     const trialDays = Number(requestedTrialDays) || configuredTrialDays;
-    const expiresAt = new Date();
-    expiresAt.setDate(expiresAt.getDate() + trialDays);
-    expiresAt.setHours(23, 59, 59, 999); // Final do dia de teste
+    const createdAt = new Date();
+    const expiresAt = new Date(createdAt.getTime() + trialDays * 24 * 60 * 60 * 1000);
 
     const trialLimits = globalSettings.trial || { maxUsers: 1000, maxOS: 1000, maxProducts: 1000 };
 
@@ -943,7 +942,7 @@ app.post('/api/auth/register-tenant', async (req, res) => {
         id: tenantId,
         store_name: cleanStoreName,
         logo_url: logoUrl || null,
-        created_at: new Date().toISOString(),
+        created_at: createdAt.toISOString(),
         subscription_status: 'trial',
         subscription_expires_at: expiresAt.toISOString(),
         phone_number: phoneNumber || '',

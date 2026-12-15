@@ -1,6 +1,6 @@
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Smartphone, Package, ShoppingCart, BarChart3, Settings, LogOut, Menu, X, Loader2, ShieldCheck, KeyRound, ChevronRight, Store, TrendingUp, Users, CheckCircle2, ArrowRight, ArrowLeft, Shield, Wrench, WifiOff, Sparkles, Download, HelpCircle, FileText, MoreHorizontal } from 'lucide-react';
+import { Smartphone, Package, ShoppingCart, BarChart3, Settings, LogOut, Menu, X, Loader2, ShieldCheck, KeyRound, ChevronRight, Store, TrendingUp, Users, CheckCircle2, ArrowRight, ArrowLeft, Shield, Wrench, WifiOff, Sparkles, Download, HelpCircle, FileText, MoreHorizontal, UserPlus } from 'lucide-react';
 import { ServiceOrder, Product, Sale, Transaction, AppSettings, User, Customer, BusinessSegment } from './types';
 import ServiceOrderTab from './components/ServiceOrderTab';
 import CustomersTab from './components/CustomersTab';
@@ -203,7 +203,21 @@ const App: React.FC = () => {
   const [isLogoutModalOpen, setIsLogoutModalOpen] = useState(false);
   const [isSubscriptionModalOpen, setIsSubscriptionModalOpen] = useState(false);
   const [logoutPassword, setLogoutPassword] = useState('');
-  const [isRegisterMode, setIsRegisterMode] = useState(false);
+  const [isRegisterMode, setIsRegisterMode] = useState<boolean>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const path = window.location.pathname.toLowerCase();
+      return (
+        params.get('register') === '1' ||
+        params.get('register') === 'true' ||
+        params.get('criar-conta') === '1' ||
+        path === '/criar-conta' ||
+        path === '/cadastro'
+      );
+    } catch {
+      return false;
+    }
+  });
   const [isVerifyingLogout, setIsVerifyingLogout] = useState(false);
   const [logoutError, setLogoutError] = useState(false);
   const [isCloudConnected, setIsCloudConnected] = useState(true);
@@ -445,6 +459,34 @@ const App: React.FC = () => {
     }).catch(() => {});
   }, [session?.tenantId]);
 
+  const [globalTrialDays, setGlobalTrialDays] = useState<number>(() => {
+    try {
+      const cached = Number(localStorage.getItem('lc_global_trial_days'));
+      return Number.isFinite(cached) && cached > 0 ? Math.floor(cached) : 7;
+    } catch {
+      return 7;
+    }
+  });
+
+  useEffect(() => {
+    if (session?.isLoggedIn) return;
+    let active = true;
+    OnlineDB.getGlobalSettings().then((globalSettings: any) => {
+      if (!active) return;
+      const days = Number(globalSettings?.trial?.trialDays);
+      if (Number.isFinite(days) && days > 0) {
+        const cleanDays = Math.floor(days);
+        setGlobalTrialDays(cleanDays);
+        try {
+          localStorage.setItem('lc_global_trial_days', String(cleanDays));
+        } catch {}
+      }
+    }).catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [session?.isLoggedIn]);
+
   const [loginForm, setLoginForm] = useState({ username: '', password: '' });
   const [registerForm, setRegisterForm] = useState<{
     storeName: string;
@@ -495,7 +537,7 @@ const App: React.FC = () => {
         } catch (e) {}
         setLoginForm({ username: registerForm.username, password: registerForm.password });
         setIsRegisterMode(false);
-        setLoginError("Loja criada com sucesso! Faça login para começar seus 7 dias grátis.");
+        setLoginError(`Loja criada com sucesso! Faça login para começar ${globalTrialDays === 1 ? 'seu 1 dia grátis' : `seus ${globalTrialDays} dias grátis`}.`);
       } else {
         setLoginError(res.message || "Erro ao criar loja.");
       }
@@ -1709,106 +1751,260 @@ const App: React.FC = () => {
 
   if (!session?.isLoggedIn) {
     return (
-      <div className="min-h-screen bg-gradient-to-b from-slate-50 via-white to-blue-50/40 flex items-center justify-center p-5 font-sans">
-        <div className="w-full max-w-sm animate-in fade-in slide-in-from-bottom-4 duration-500">
+      <div className="min-h-[100dvh] w-full overflow-y-auto bg-gradient-to-b from-slate-50 via-white to-blue-50/40 flex flex-col items-center justify-center p-4 sm:p-5 font-sans">
+        <div className={`w-full my-auto ${isRegisterMode ? 'max-w-lg' : 'max-w-sm'} transition-all duration-300 animate-in fade-in slide-in-from-bottom-4 duration-500`}>
           {/* Marca */}
-          <div className="text-center mb-8">
-            <div className="w-16 h-16 mx-auto bg-gradient-to-tr from-blue-600 to-indigo-600 rounded-3xl flex items-center justify-center shadow-xl shadow-blue-500/30 mb-4">
-              <Smartphone className="text-white" size={28} />
+          <div className="text-center mb-4 sm:mb-6">
+            <div className="w-14 h-14 sm:w-16 sm:h-16 mx-auto bg-gradient-to-tr from-blue-600 to-indigo-600 rounded-3xl flex items-center justify-center shadow-xl shadow-blue-500/30 mb-3 sm:mb-4">
+              <Smartphone className="text-white" size={26} />
             </div>
             <h1 className="text-2xl font-black text-slate-900 tracking-tight">Lojas Cloud</h1>
-            <p className="text-xs text-slate-500 font-medium mt-1">Entre com seu usuário e senha</p>
+            <p className="text-xs text-slate-500 font-medium mt-1">
+              {isRegisterMode
+                ? `Crie sua loja e ganhe ${globalTrialDays} ${globalTrialDays === 1 ? 'dia grátis' : 'dias grátis'} para testar`
+                : 'Entre com seu usuário e senha ou crie sua conta grátis'}
+            </p>
           </div>
 
-          {/* Cartão do login */}
-          <div className="bg-white rounded-3xl shadow-2xl shadow-slate-300/40 border border-slate-100 p-6 sm:p-7">
-                <form onSubmit={handleLogin} className="space-y-3 lg:space-y-5">
-                  {!isOnline && (
-                    <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-800 animate-in fade-in space-y-2">
-                      <div className="flex items-center gap-2">
-                        <WifiOff size={16} className="text-amber-600 shrink-0" />
-                        <div className="text-[10px] font-bold leading-tight">
-                          <p className="uppercase tracking-wider font-black text-amber-700">Modo Offline Ativo</p>
-                          <p className="text-amber-600 font-normal mt-0.5">Você pode entrar normalmente com uma conta já autenticada neste aparelho.</p>
+          {/* Cartão do login / cadastro */}
+          <div className="bg-white rounded-3xl shadow-2xl shadow-slate-300/40 border border-slate-100 p-5 sm:p-7">
+            {/* Alternância Entrar / Criar Conta Grátis */}
+            <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-2xl mb-4 sm:mb-5">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsRegisterMode(false);
+                  setLoginError(null);
+                }}
+                className={`py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all cursor-pointer ${
+                  !isRegisterMode
+                    ? 'bg-white text-blue-600 shadow-sm'
+                    : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                Entrar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsRegisterMode(true);
+                  setLoginError(null);
+                }}
+                className={`py-2.5 px-2 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                  isRegisterMode
+                    ? 'bg-emerald-600 text-white shadow-sm shadow-emerald-600/20'
+                    : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200/80'
+                }`}
+              >
+                <Sparkles size={12} className="shrink-0" />
+                <span>Criar Conta Grátis</span>
+              </button>
+            </div>
+
+            {!isRegisterMode ? (
+              <form onSubmit={handleLogin} className="space-y-3 lg:space-y-5">
+                {!isOnline && (
+                  <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-800 animate-in fade-in space-y-2">
+                    <div className="flex items-center gap-2">
+                      <WifiOff size={16} className="text-amber-600 shrink-0" />
+                      <div className="text-[10px] font-bold leading-tight">
+                        <p className="uppercase tracking-wider font-black text-amber-700">Modo Offline Ativo</p>
+                        <p className="text-amber-600 font-normal mt-0.5">Você pode entrar normalmente com uma conta já autenticada neste aparelho.</p>
+                      </div>
+                    </div>
+                    {availableOfflineUsers.length > 0 ? (
+                      <div className="pt-1 border-t border-amber-500/20">
+                        <p className="text-[9px] font-black uppercase text-amber-700 tracking-wider">Contas salvas neste dispositivo:</p>
+                        <div className="flex flex-wrap gap-1.5 mt-1.5">
+                          {availableOfflineUsers.map(u => (
+                            <button
+                              key={u.username}
+                              type="button"
+                              onClick={() => setLoginForm(prev => ({ ...prev, username: u.username }))}
+                              className="px-2.5 py-1 bg-amber-100/80 hover:bg-amber-200 text-amber-900 rounded-lg text-[10px] font-bold border border-amber-300 transition-all flex items-center gap-1 active:scale-95"
+                              title="Clique para preencher o usuário"
+                            >
+                              <span>{u.name || u.username}</span>
+                              <span className="text-[8px] opacity-60 font-mono">({u.username})</span>
+                            </button>
+                          ))}
                         </div>
                       </div>
-                      {availableOfflineUsers.length > 0 ? (
-                        <div className="pt-1 border-t border-amber-500/20">
-                          <p className="text-[9px] font-black uppercase text-amber-700 tracking-wider">Contas salvas neste dispositivo:</p>
-                          <div className="flex flex-wrap gap-1.5 mt-1.5">
-                            {availableOfflineUsers.map(u => (
-                              <button
-                                key={u.username}
-                                type="button"
-                                onClick={() => setLoginForm(prev => ({ ...prev, username: u.username }))}
-                                className="px-2.5 py-1 bg-amber-100/80 hover:bg-amber-200 text-amber-900 rounded-lg text-[10px] font-bold border border-amber-300 transition-all flex items-center gap-1 active:scale-95"
-                                title="Clique para preencher o usuário"
-                              >
-                                <span>{u.name || u.username}</span>
-                                <span className="text-[8px] opacity-60 font-mono">({u.username})</span>
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="pt-1 border-t border-amber-500/20 text-[9px] text-amber-700 leading-normal">
-                          Nenhuma conta foi autenticada previamente neste navegador. Conecte-se à internet uma vez para sincronizar as credenciais locais.
-                        </div>
-                      )}
+                    ) : (
+                      <div className="pt-1 border-t border-amber-500/20 text-[9px] text-amber-700 leading-normal">
+                        Nenhuma conta foi autenticada previamente neste navegador. Conecte-se à internet uma vez para sincronizar as credenciais locais.
+                      </div>
+                    )}
+                  </div>
+                )}
+                <div className="space-y-1">
+                  <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest ml-1">Usuário / Login</label>
+                  <div className="relative group">
+                    <Users className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300 group-focus-within:text-blue-500 transition-colors" size={16} />
+                    <input 
+                      type="text" 
+                      autoFocus 
+                      value={loginForm.username} 
+                      onChange={e => setLoginForm({...loginForm, username: e.target.value.toLowerCase()})} 
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-10 pr-4 py-3 font-bold text-slate-900 outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 transition-all text-xs placeholder:text-slate-300" 
+                      placeholder="seu.usuario" 
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Senha</label>
+                  <div className="relative group">
+                    <KeyRound className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300 group-focus-within:text-blue-500 transition-colors" size={16} />
+                    <input 
+                      type="password" 
+                      value={loginForm.password} 
+                      onChange={e => setLoginForm({...loginForm, password: e.target.value})} 
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-10 pr-4 py-3 font-bold text-slate-900 outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 transition-all text-xs placeholder:text-slate-300" 
+                      placeholder="••••••" 
+                    />
+                  </div>
+                </div>
+
+                {loginError && (
+                  <div className={`flex items-center gap-3 ${loginError.includes('sucesso') ? 'text-emerald-600 bg-emerald-50 border-emerald-100' : 'text-red-500 bg-red-50 border-red-100'} p-3 rounded-xl border animate-in slide-in-from-top-2`}>
+                    <div className={`w-6 h-6 ${loginError.includes('sucesso') ? 'bg-emerald-100' : 'bg-red-100'} rounded-full flex items-center justify-center shrink-0`}>
+                      <ShieldCheck size={14} />
                     </div>
+                    <p className="text-[9px] font-black uppercase tracking-tight leading-tight">{loginError}</p>
+                  </div>
+                )}
+
+                <button 
+                  type="submit" 
+                  disabled={isLoggingIn} 
+                  className="w-full bg-blue-600 hover:bg-blue-700 text-white py-3.5 rounded-xl font-black uppercase text-[10px] tracking-widest shadow-xl shadow-blue-600/20 active:scale-95 transition-all mt-4 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 group cursor-pointer"
+                >
+                  {isLoggingIn ? <Loader2 className="animate-spin" size={16} /> : (
+                    <>
+                      <span>Acessar Sistema</span>
+                      <ArrowRight size={14} className="group-hover:translate-x-1 transition-transform" />
+                    </>
                   )}
+                </button>
+
+                <div className="pt-3.5 border-t border-slate-100 text-center space-y-2">
+                  <p className="text-[10px] font-bold text-slate-500">
+                    Ainda não tem loja cadastrada?
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsRegisterMode(true);
+                      setLoginError(null);
+                    }}
+                    className="w-full py-3.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-black uppercase text-[10px] tracking-widest shadow-lg shadow-emerald-600/25 transition-all flex items-center justify-center gap-2 active:scale-95 cursor-pointer"
+                  >
+                    <UserPlus size={15} />
+                    <span>Criar Conta Grátis ({globalTrialDays} {globalTrialDays === 1 ? 'Dia' : 'Dias'})</span>
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <form onSubmit={handleRegister} className="space-y-3.5">
+                {!isOnline && (
+                  <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-800 flex items-center gap-2">
+                    <WifiOff size={16} className="text-amber-600 shrink-0" />
+                    <p className="text-[10px] font-bold leading-tight">
+                      É necessário estar conectado à internet para criar uma nova loja.
+                    </p>
+                  </div>
+                )}
+
+                <div className="space-y-1">
+                  <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest ml-1">Nome da Loja</label>
+                  <div className="relative group">
+                    <Store className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300 group-focus-within:text-blue-500 transition-colors" size={16} />
+                    <input
+                      type="text"
+                      autoFocus
+                      value={registerForm.storeName}
+                      onChange={e => setRegisterForm({ ...registerForm, storeName: e.target.value })}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-10 pr-4 py-3 font-bold text-slate-900 outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 transition-all text-xs placeholder:text-slate-300"
+                      placeholder="Ex: Tech Cell Assistência"
+                    />
+                  </div>
+                </div>
+
+                <SegmentSelector
+                  selectedSegment={registerForm.businessSegment}
+                  onSelectSegment={(businessSegment) =>
+                    setRegisterForm(prev => ({ ...prev, businessSegment }))
+                  }
+                  variant="compact"
+                />
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1">
-                    <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest ml-1">Usuário / Login</label>
+                    <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest ml-1">Usuário Admin</label>
                     <div className="relative group">
                       <Users className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300 group-focus-within:text-blue-500 transition-colors" size={16} />
-                      <input 
-                        type="text" 
-                        autoFocus 
-                        value={loginForm.username} 
-                        onChange={e => setLoginForm({...loginForm, username: e.target.value.toLowerCase()})} 
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-10 pr-4 py-3 font-bold text-slate-900 outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 transition-all text-xs placeholder:text-slate-300" 
-                        placeholder="seu.usuario" 
+                      <input
+                        type="text"
+                        value={registerForm.username}
+                        onChange={e => setRegisterForm({ ...registerForm, username: e.target.value.toLowerCase().trim() })}
+                        className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-10 pr-4 py-3 font-bold text-slate-900 outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 transition-all text-xs placeholder:text-slate-300"
+                        placeholder="admin.loja"
                       />
                     </div>
                   </div>
 
                   <div className="space-y-1">
-                    <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Senha</label>
+                    <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest ml-1">Senha</label>
                     <div className="relative group">
                       <KeyRound className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300 group-focus-within:text-blue-500 transition-colors" size={16} />
-                      <input 
-                        type="password" 
-                        value={loginForm.password} 
-                        onChange={e => setLoginForm({...loginForm, password: e.target.value})} 
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-10 pr-4 py-3 font-bold text-slate-900 outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 transition-all text-xs placeholder:text-slate-300" 
-                        placeholder="••••••" 
+                      <input
+                        type="password"
+                        value={registerForm.password}
+                        onChange={e => setRegisterForm({ ...registerForm, password: e.target.value })}
+                        className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-10 pr-4 py-3 font-bold text-slate-900 outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 transition-all text-xs placeholder:text-slate-300"
+                        placeholder="••••••"
                       />
                     </div>
                   </div>
+                </div>
 
-                  {loginError && (
-                    <div className={`flex items-center gap-3 ${loginError.includes('sucesso') ? 'text-emerald-600 bg-emerald-50 border-emerald-100' : 'text-red-500 bg-red-50 border-red-100'} p-3 rounded-xl border animate-in slide-in-from-top-2`}>
-                      <div className={`w-6 h-6 ${loginError.includes('sucesso') ? 'bg-emerald-100' : 'bg-red-100'} rounded-full flex items-center justify-center shrink-0`}>
-                        <ShieldCheck size={14} />
-                      </div>
-                      <p className="text-[9px] font-black uppercase tracking-tight leading-tight">{loginError}</p>
+                {loginError && (
+                  <div className={`flex items-center gap-3 ${loginError.includes('sucesso') ? 'text-emerald-600 bg-emerald-50 border-emerald-100' : 'text-red-500 bg-red-50 border-red-100'} p-3 rounded-xl border animate-in slide-in-from-top-2`}>
+                    <div className={`w-6 h-6 ${loginError.includes('sucesso') ? 'bg-emerald-100' : 'bg-red-100'} rounded-full flex items-center justify-center shrink-0`}>
+                      <ShieldCheck size={14} />
                     </div>
+                    <p className="text-[9px] font-black uppercase tracking-tight leading-tight">{loginError}</p>
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={isRegistering || !isOnline}
+                  className="w-full bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white py-3.5 rounded-xl font-black uppercase text-[10px] tracking-widest shadow-xl shadow-emerald-600/25 active:scale-95 transition-all mt-2 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 group cursor-pointer"
+                >
+                  {isRegistering ? <Loader2 className="animate-spin" size={16} /> : (
+                    <>
+                      <Sparkles size={14} />
+                      <span>Criar Conta Grátis ({globalTrialDays} {globalTrialDays === 1 ? 'Dia' : 'Dias'})</span>
+                      <ArrowRight size={14} className="group-hover:translate-x-1 transition-transform" />
+                    </>
                   )}
+                </button>
 
-                  <button 
-                    type="submit" 
-                    disabled={isLoggingIn} 
-                    className="w-full bg-blue-600 hover:bg-blue-700 text-white py-3.5 rounded-xl font-black uppercase text-[10px] tracking-widest shadow-xl shadow-blue-600/20 active:scale-95 transition-all mt-4 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 group cursor-pointer"
-                  >
-                    {isLoggingIn ? <Loader2 className="animate-spin" size={16} /> : (
-                      <>
-                        <span>Acessar Sistema</span>
-                        <ArrowRight size={14} className="group-hover:translate-x-1 transition-transform" />
-                      </>
-                    )}
-                  </button>
-
-                </form>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsRegisterMode(false);
+                    setLoginError(null);
+                  }}
+                  className="w-full py-2.5 text-slate-500 hover:text-slate-800 font-bold text-[11px] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <ArrowLeft size={13} />
+                  <span>Já tenho uma conta? Voltar para o login</span>
+                </button>
+              </form>
+            )}
           </div>
         </div>
       </div>

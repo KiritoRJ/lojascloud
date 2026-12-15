@@ -834,46 +834,50 @@ export class OnlineDB {
     }
   }
 
-  // Verifica a senha do Administrador OU do Fiscal de Vendas (online + offline/local fallback)
+  // Verifica a senha do Administrador OU do Fiscal de Vendas OU Código do Cartão de Acesso (online + offline/local fallback)
   static async verifySupervisorOrAdminPassword(
     tenantId: string,
     passwordPlain: string,
     settings?: AppSettings | null
-  ): Promise<{ success: boolean; isFiscalSupervisor?: boolean; isStoreAdmin?: boolean; authorizedBy?: string; message?: string }> {
+  ): Promise<{ success: boolean; isFiscalSupervisor?: boolean; isStoreAdmin?: boolean; authorizedBy?: string; authMethod?: 'password' | 'access_card'; message?: string }> {
     const clean = (passwordPlain || '').trim();
-    if (!clean) return { success: false, message: 'Senha não informada.' };
+    if (!clean) return { success: false, message: 'Senha ou código do cartão não informado.' };
 
     // 1. Checagem local rápida para Fiscal de Vendas cadastrado em settings.users ou db.users
-    const checkUserSupervisorMatch = (u: any): boolean => {
-      if (!u) return false;
+    const matchUserSupervisor = (u: any): 'password' | 'access_card' | null => {
+      if (!u) return null;
       const isSupervisor = Boolean(
         u.isSalesSupervisor ||
         u.specialty === 'Fiscal de Vendas' ||
         u.role === 'fiscal_vendas'
       );
-      if (!isSupervisor) return false;
+      if (!isSupervisor) return null;
+      if (u.accessCardCode && String(u.accessCardCode).trim() === clean) {
+        return 'access_card';
+      }
       const hash = u.supervisorPasswordHash || '';
       if (hash && (hash.startsWith('$2a$') || hash.startsWith('$2b$'))) {
         try {
-          if (bcrypt.compareSync(clean, hash)) return true;
+          if (bcrypt.compareSync(clean, hash)) return 'password';
         } catch {}
       }
       if (u.password) {
         if (String(u.password).startsWith('$2a$') || String(u.password).startsWith('$2b$')) {
           try {
-            if (bcrypt.compareSync(clean, u.password)) return true;
+            if (bcrypt.compareSync(clean, u.password)) return 'password';
           } catch {}
         } else if (String(u.password).trim() === clean) {
-          return true;
+          return 'password';
         }
       }
-      return false;
+      return null;
     };
 
     if (Array.isArray(settings?.users)) {
       for (const u of settings.users) {
-        if (checkUserSupervisorMatch(u)) {
-          return { success: true, isFiscalSupervisor: true, authorizedBy: u.name || 'Fiscal de Vendas' };
+        const method = matchUserSupervisor(u);
+        if (method) {
+          return { success: true, isFiscalSupervisor: true, authorizedBy: u.name || 'Fiscal de Vendas', authMethod: method };
         }
       }
     }
@@ -881,8 +885,9 @@ export class OnlineDB {
     try {
       const localUsers = tenantId ? await db.users.where('tenantId').equals(tenantId).toArray() : [];
       for (const lu of localUsers) {
-        if (checkUserSupervisorMatch(lu)) {
-          return { success: true, isFiscalSupervisor: true, authorizedBy: lu.name || 'Fiscal de Vendas' };
+        const method = matchUserSupervisor(lu);
+        if (method) {
+          return { success: true, isFiscalSupervisor: true, authorizedBy: lu.name || 'Fiscal de Vendas', authMethod: method };
         }
       }
     } catch {}
@@ -893,11 +898,11 @@ export class OnlineDB {
       if (String(adminUser.password).startsWith('$2a$') || String(adminUser.password).startsWith('$2b$')) {
         try {
           if (bcrypt.compareSync(clean, adminUser.password)) {
-            return { success: true, isStoreAdmin: true, authorizedBy: adminUser.name || 'Administrador' };
+            return { success: true, isStoreAdmin: true, authorizedBy: adminUser.name || 'Administrador', authMethod: 'password' };
           }
         } catch {}
       } else if (String(adminUser.password).trim() === clean) {
-        return { success: true, isStoreAdmin: true, authorizedBy: adminUser.name || 'Administrador' };
+        return { success: true, isStoreAdmin: true, authorizedBy: adminUser.name || 'Administrador', authMethod: 'password' };
       }
     }
 
@@ -906,7 +911,7 @@ export class OnlineDB {
       return await OfflineAuth.verifyOfflineAdminPassword(tenantId, clean);
     }
 
-    // 4. Online: valida via servidor (Admin, Fiscal de Vendas no banco ou Super ADM)
+    // 4. Online: valida via servidor (Admin, Fiscal de Vendas no banco, Cartão de Acesso ou Super ADM)
     try {
       const response = await fetch('/api/auth/verify-admin', {
         method: 'POST',
@@ -915,6 +920,33 @@ export class OnlineDB {
       });
       const data = await response.json();
       if (data && data.success) return data;
+
+      // Fallback direto na tabela employees do Supabase caso o código do cartão tenha sido salvo lá
+      if (tenantId) {
+        try {
+          const { data: fiscalEmps } = await supabase
+            .from('employees')
+            .select('name, role, status, permissions')
+            .eq('tenant_id', tenantId)
+            .eq('role', 'fiscal_vendas')
+            .neq('status', 'deleted');
+          if (Array.isArray(fiscalEmps)) {
+            for (const emp of fiscalEmps) {
+              if (emp?.status === 'inactive') continue;
+              const cardCode = emp?.permissions?.access_card_code;
+              if (cardCode && String(cardCode).trim() === clean) {
+                return {
+                  success: true,
+                  isFiscalSupervisor: true,
+                  authorizedBy: emp.name || 'Fiscal de Vendas',
+                  authMethod: 'access_card'
+                };
+              }
+            }
+          }
+        } catch {}
+      }
+
       if (data && data.success === false && data.message !== 'Erro ao conectar com o servidor.') {
         return data;
       }
@@ -2235,6 +2267,7 @@ export class OnlineDB {
           defaultCommissionPercent: Number(emp?.default_commission_percent || 0),
           serviceCommissionPercent: Number(emp?.service_commission_percent || 0),
           goalMonthly: Number(emp?.goal_monthly || 0),
+          accessCardCode: emp?.permissions?.access_card_code || undefined,
           permissions: emp?.permissions || { open_os: true, sell: true, view_finance: false, edit_price: false, cancel_sale: false }
         };
       });
@@ -2249,6 +2282,15 @@ export class OnlineDB {
   // Salva/Atualiza funcionário
   static async upsertEmployee(tenantId: string, employee: any) {
     try {
+      const resolvedAccessCardCode = employee.accessCardCode ?? employee.permissions?.access_card_code;
+      const mergedPermissions = {
+        ...(employee.permissions || {}),
+        ...(resolvedAccessCardCode ? { access_card_code: String(resolvedAccessCardCode).trim() } : {})
+      };
+      if (employee.role !== 'fiscal_vendas' && mergedPermissions.access_card_code && !employee.accessCardCode) {
+        delete mergedPermissions.access_card_code;
+      }
+
       // Prepara payload para tabela employees
       const payload: any = {
         tenant_id: tenantId,
@@ -2271,7 +2313,7 @@ export class OnlineDB {
         default_commission_percent: employee.defaultCommissionPercent,
         service_commission_percent: employee.serviceCommissionPercent,
         goal_monthly: employee.goalMonthly,
-        permissions: employee.permissions
+        permissions: mergedPermissions
       };
 
       if (employee.id && employee.id.length > 10) { // Verifica se é um ID válido (UUID ou longo)

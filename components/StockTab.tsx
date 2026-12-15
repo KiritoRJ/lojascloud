@@ -1,6 +1,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
-import { Plus, Search, Trash2, Camera, X, PackageOpen, TrendingUp, PiggyBank, Edit3, Loader2, AlertTriangle, ScanBarcode, AlertCircle, LayoutGrid, Grid, List, Maximize2, Rows, Sparkles, ChevronDown, ChevronUp, CheckCircle2, Tag, FileText, Sliders, Image as ImageIcon, Pill, KeyRound, Lock } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Plus, Search, Trash2, Camera, X, PackageOpen, TrendingUp, PiggyBank, Edit3, Loader2, AlertTriangle, ScanBarcode, AlertCircle, LayoutGrid, Grid, List, Maximize2, Rows, Sparkles, ChevronDown, ChevronUp, CheckCircle2, Tag, FileText, Sliders, Image as ImageIcon, Pill, KeyRound, Lock, Eye, EyeOff } from 'lucide-react';
 import { Product, AppSettings, FiscalMatchResult, User } from '../types';
 import { formatCurrency, parseCurrencyString, playBeepSound } from '../utils';
 import { Html5QrcodeScanner, Html5Qrcode } from 'html5-qrcode';
@@ -44,6 +45,8 @@ const StockTab: React.FC<Props> = ({ products, setProducts, onDeleteProduct, set
   const [stockAuthPassword, setStockAuthPassword] = useState('');
   const [stockAuthError, setStockAuthError] = useState(false);
   const [isVerifyingStockAuth, setIsVerifyingStockAuth] = useState(false);
+  const [showDeleteAuthSecret, setShowDeleteAuthSecret] = useState(false);
+  const [isCardScannerOpen, setIsCardScannerOpen] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [layoutMode, setLayoutMode] = useState<'small' | 'medium' | 'list'>(settings.stockLayout || 'small');
   
@@ -52,6 +55,7 @@ const StockTab: React.FC<Props> = ({ products, setProducts, onDeleteProduct, set
   
   const [isScannerOpen, setIsScannerOpen] = useState(false);
   const scannerRef = useRef<Html5Qrcode | null>(null);
+  const cardScannerRef = useRef<Html5Qrcode | null>(null);
 
   const availableTaxProfiles = getStoredTaxProfiles(tenantId);
   const defaultProfile = availableTaxProfiles.find(p => p.isDefault) || availableTaxProfiles[0];
@@ -459,6 +463,67 @@ const StockTab: React.FC<Props> = ({ products, setProducts, onDeleteProduct, set
     setIsScannerOpen(false);
   };
 
+  const stopCardScanner = async () => {
+    const active = cardScannerRef.current;
+    cardScannerRef.current = null;
+    await safeStopScannerInstance(active);
+    setIsCardScannerOpen(false);
+  };
+
+  const startCardScanner = async () => {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      alert("A câmera não está disponível neste navegador ou dispositivo.");
+      return;
+    }
+
+    setIsCardScannerOpen(true);
+    setTimeout(async () => {
+      const regionEl = document.getElementById("auth-card-scanner-region");
+      if (!regionEl) return;
+
+      await safeStopScannerInstance(cardScannerRef.current);
+      cardScannerRef.current = null;
+
+      try {
+        const cameras = await Html5Qrcode.getCameras().catch(() => []);
+        if (!cameras || cameras.length === 0) {
+          alert("Nenhuma câmera encontrada neste dispositivo.");
+          setIsCardScannerOpen(false);
+          return;
+        }
+
+        const html5QrCode = new Html5Qrcode("auth-card-scanner-region");
+        const scanConfig = {
+          fps: 20,
+          qrbox: { width: 280, height: 150 },
+          aspectRatio: 1.777778
+        };
+
+        const onScanSuccess = async (decodedText: string) => {
+          playBeepSound();
+          const scanned = (decodedText || '').trim();
+          setStockAuthPassword(scanned);
+          await stopCardScanner();
+          if (scanned) {
+            await confirmDelete(scanned);
+          }
+        };
+
+        try {
+          await html5QrCode.start({ facingMode: "environment" }, scanConfig, onScanSuccess, () => {});
+        } catch {
+          await html5QrCode.start(cameras[0].id, scanConfig, onScanSuccess, () => {});
+        }
+
+        cardScannerRef.current = html5QrCode;
+      } catch (err: any) {
+        cardScannerRef.current = null;
+        alert("Não foi possível acessar a câmera para ler o cartão.");
+        setIsCardScannerOpen(false);
+      }
+    }, 250);
+  };
+
   useEffect(() => {
     return () => {
       const active = scannerRef.current;
@@ -467,6 +532,15 @@ const StockTab: React.FC<Props> = ({ products, setProducts, onDeleteProduct, set
         try {
           if (active.isScanning) {
             active.stop().catch(() => {});
+          }
+        } catch (_) {}
+      }
+      const activeCard = cardScannerRef.current;
+      cardScannerRef.current = null;
+      if (activeCard) {
+        try {
+          if (activeCard.isScanning) {
+            activeCard.stop().catch(() => {});
           }
         } catch (_) {}
       }
@@ -590,23 +664,32 @@ const StockTab: React.FC<Props> = ({ products, setProducts, onDeleteProduct, set
     onUpdateSettings({ ...settings, stockLayout: newMode });
   };
 
-  const confirmDelete = async () => {
-    if (!productToDelete || !stockAuthPassword.trim()) return;
+  const requestDeleteProduct = (id: string) => {
+    setStockAuthPassword('');
+    setStockAuthError(false);
+    setShowDeleteAuthSecret(false);
+    setProductToDelete(id);
+  };
+
+  const confirmDelete = async (secretOverride?: string) => {
+    const secret = (typeof secretOverride === 'string' ? secretOverride : stockAuthPassword).trim();
+    if (!productToDelete || !secret) return;
     setIsVerifyingStockAuth(true);
     setStockAuthError(false);
     try {
-      const auth = await OnlineDB.verifySupervisorOrAdminPassword(tenantId || '', stockAuthPassword, settings);
+      const auth = await OnlineDB.verifySupervisorOrAdminPassword(tenantId || '', secret, settings);
       if (auth.success) {
         onDeleteProduct(productToDelete);
         setProductToDelete(null);
         setStockAuthPassword('');
+        setShowDeleteAuthSecret(false);
       } else {
         setStockAuthError(true);
-        setTimeout(() => setStockAuthError(false), 2000);
+        setTimeout(() => setStockAuthError(false), 2500);
       }
     } catch {
       setStockAuthError(true);
-      setTimeout(() => setStockAuthError(false), 2000);
+      setTimeout(() => setStockAuthError(false), 2500);
     } finally {
       setIsVerifyingStockAuth(false);
     }
@@ -825,7 +908,7 @@ const StockTab: React.FC<Props> = ({ products, setProducts, onDeleteProduct, set
                       <Edit3 size={12} />
                     </button>
                     <button 
-                      onClick={(e) => { e.stopPropagation(); setProductToDelete(product.id); }} 
+                      onClick={(e) => { e.stopPropagation(); requestDeleteProduct(product.id); }} 
                       className="p-1.5 bg-white/90 rounded-lg text-red-500 shadow-sm active:scale-90 transition-all"
                     >
                       <Trash2 size={12} />
@@ -864,7 +947,7 @@ const StockTab: React.FC<Props> = ({ products, setProducts, onDeleteProduct, set
                         <Edit3 size={14} />
                       </button>
                       <button 
-                        onClick={(e) => { e.stopPropagation(); setProductToDelete(product.id); }} 
+                        onClick={(e) => { e.stopPropagation(); requestDeleteProduct(product.id); }} 
                         className="p-2 bg-red-50 rounded-xl text-red-500 active:scale-90 transition-all hover:bg-red-100"
                       >
                         <Trash2 size={14} />
@@ -889,57 +972,147 @@ const StockTab: React.FC<Props> = ({ products, setProducts, onDeleteProduct, set
         </button>
       )}
 
-      {/* MODAL DE EXCLUSÃO COM SENHA (ADM OU FISCAL DE VENDAS) */}
-      {productToDelete && (
-        <div className="fixed inset-0 bg-black/60 z-[100] flex items-center justify-center p-6 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-white w-full max-w-xs rounded-[2rem] overflow-hidden shadow-2xl animate-in zoom-in-95">
-            <div className="p-6 text-center space-y-4">
-              <div className="w-16 h-16 bg-red-100 text-red-600 rounded-full flex items-center justify-center mx-auto mb-2">
-                <AlertTriangle size={32} />
-              </div>
-              <h3 className="font-black text-slate-800 uppercase text-sm">Excluir Produto?</h3>
-              <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest leading-relaxed">
-                Digite a senha do ADM ou Fiscal de Vendas para remover.
-              </p>
-              <div className={`relative flex items-center bg-slate-100 border-2 rounded-xl px-3 py-2.5 ${stockAuthError ? 'border-red-500 bg-red-50' : 'border-slate-200'}`}>
-                <KeyRound size={15} className="text-slate-400 mr-2 shrink-0" />
-                <input
-                  type="password"
-                  autoFocus
-                  value={stockAuthPassword}
-                  onChange={(e) => setStockAuthPassword(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && confirmDelete()}
-                  placeholder="Senha do ADM ou Fiscal"
-                  className="bg-transparent w-full text-xs font-bold text-slate-800 outline-none text-center"
-                />
-              </div>
-              {stockAuthError && (
-                <p className="text-[10px] font-black text-red-500 uppercase">Senha incorreta!</p>
-              )}
-              <div className="flex gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setProductToDelete(null);
-                    setStockAuthPassword('');
-                    setStockAuthError(false);
-                  }}
-                  className="flex-1 py-3 bg-slate-100 text-slate-500 rounded-xl font-black text-[9px] uppercase tracking-widest"
-                >
-                  Sair
-                </button>
-                <button
-                  type="button"
-                  onClick={confirmDelete}
-                  disabled={isVerifyingStockAuth || !stockAuthPassword.trim()}
-                  className="flex-1 py-3 bg-red-600 text-white rounded-xl font-black text-[9px] uppercase tracking-widest shadow-lg flex items-center justify-center gap-1 disabled:opacity-50"
-                >
-                  {isVerifyingStockAuth ? <Loader2 className="animate-spin" size={14} /> : 'Remover'}
-                </button>
+      {/* MODAL DE EXCLUSÃO ACIMA DE TUDO NO SISTEMA (SENHA ADM/FISCAL OU CARTÃO DE ACESSO) */}
+      {productToDelete && typeof document !== 'undefined' && createPortal(
+        (() => {
+          const deletingProduct = products.find(p => p.id === productToDelete);
+          return (
+            <div
+              data-topmost-modal="true"
+              style={{ zIndex: 999999 }}
+              className="fixed inset-0 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200"
+            >
+              <div className="bg-white w-full max-w-sm rounded-[2rem] overflow-hidden shadow-2xl border border-slate-200 animate-in zoom-in-95 duration-200">
+                <div className="p-6 text-center space-y-4">
+                  <div className="w-16 h-16 bg-red-100 text-red-600 rounded-full flex items-center justify-center mx-auto">
+                    <AlertTriangle size={32} />
+                  </div>
+                  <div className="space-y-1">
+                    <h3 className="font-black text-slate-900 uppercase text-base tracking-tight">Excluir Produto do Estoque?</h3>
+                    <p className="text-[11px] text-slate-500 font-bold leading-relaxed">
+                      Informe a <span className="text-slate-800 font-black">senha do ADM / Fiscal</span> ou bipe o <span className="text-emerald-700 font-black">código de barras do cartão do Fiscal de Vendas</span> para confirmar.
+                    </p>
+                  </div>
+
+                  {deletingProduct && (
+                    <div className="flex items-center gap-3 p-3 rounded-2xl bg-slate-50 border border-slate-200/80 text-left">
+                      <div className="w-11 h-11 rounded-xl bg-white border border-slate-200 overflow-hidden flex items-center justify-center shrink-0">
+                        {deletingProduct.photo ? (
+                          <img src={deletingProduct.photo} alt={deletingProduct.name} className="w-full h-full object-cover" />
+                        ) : (
+                          <PackageOpen size={18} className="text-slate-300" />
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-black text-slate-800 uppercase truncate">{deletingProduct.name}</p>
+                        <p className="text-[10px] font-bold text-slate-500">
+                          Qtd: {deletingProduct.quantity} • {formatCurrency(deletingProduct.salePrice)}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className={`relative flex items-center bg-slate-100 border-2 rounded-2xl px-3 py-2.5 transition-colors ${stockAuthError ? 'border-red-500 bg-red-50' : 'border-slate-200 focus-within:border-emerald-500'}`}>
+                    <KeyRound size={16} className="text-slate-400 mr-2 shrink-0" />
+                    <input
+                      type={showDeleteAuthSecret ? 'text' : 'password'}
+                      autoFocus
+                      value={stockAuthPassword}
+                      onChange={(e) => {
+                        setStockAuthPassword(e.target.value);
+                        if (stockAuthError) setStockAuthError(false);
+                      }}
+                      onKeyDown={(e) => e.key === 'Enter' && confirmDelete()}
+                      placeholder="Senha ADM/Fiscal ou código do cartão"
+                      className="bg-transparent w-full text-xs font-bold text-slate-900 outline-none text-center"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowDeleteAuthSecret(prev => !prev)}
+                      className="text-slate-400 hover:text-slate-600 ml-2 shrink-0 p-1"
+                      title={showDeleteAuthSecret ? 'Ocultar' : 'Mostrar'}
+                    >
+                      {showDeleteAuthSecret ? <EyeOff size={15} /> : <Eye size={15} />}
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={startCardScanner}
+                    disabled={isVerifyingStockAuth}
+                    className="w-full py-2.5 px-3 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-xl font-black text-[10px] uppercase tracking-widest flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+                  >
+                    <ScanBarcode size={15} />
+                    Ler Cartão do Fiscal pela Câmera
+                  </button>
+
+                  {stockAuthError && (
+                    <p className="text-[10px] font-black text-red-600 uppercase">
+                      Senha ou código do cartão de acesso incorreto!
+                    </p>
+                  )}
+
+                  <div className="flex gap-2.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        stopCardScanner();
+                        setProductToDelete(null);
+                        setStockAuthPassword('');
+                        setStockAuthError(false);
+                        setShowDeleteAuthSecret(false);
+                      }}
+                      className="flex-1 py-3.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl font-black text-[10px] uppercase tracking-widest transition-colors"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => confirmDelete()}
+                      disabled={isVerifyingStockAuth || !stockAuthPassword.trim()}
+                      className="flex-1 py-3.5 bg-red-600 hover:bg-red-700 text-white rounded-xl font-black text-[10px] uppercase tracking-widest shadow-lg shadow-red-600/25 flex items-center justify-center gap-1.5 disabled:opacity-50 transition-colors"
+                    >
+                      {isVerifyingStockAuth ? <Loader2 className="animate-spin" size={15} /> : 'Confirmar Exclusão'}
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
+          );
+        })(),
+        document.body
+      )}
+
+      {/* SCANNER DE CARTÃO DO FISCAL ACIMA DE TUDO */}
+      {isCardScannerOpen && typeof document !== 'undefined' && createPortal(
+        <div
+          data-topmost-modal="true"
+          style={{ zIndex: 1000000 }}
+          className="fixed inset-0 bg-slate-950 flex flex-col animate-in fade-in"
+        >
+          <div className="p-5 flex items-center justify-between border-b border-white/10">
+            <div className="flex items-center gap-2 text-white">
+              <ScanBarcode size={18} className="text-emerald-400" />
+              <h3 className="font-black uppercase text-xs tracking-widest">Ler Cartão do Fiscal de Vendas</h3>
+            </div>
+            <button
+              type="button"
+              onClick={stopCardScanner}
+              className="p-2 bg-white/10 hover:bg-white/20 text-white rounded-full transition-colors"
+            >
+              <X size={20} />
+            </button>
           </div>
-        </div>
+          <div className="flex-1 relative flex items-center justify-center p-4">
+            <div id="auth-card-scanner-region" className="w-full max-w-md h-full max-h-[60vh]"></div>
+            <div className="absolute bottom-10 left-0 right-0 text-center px-6 pointer-events-none">
+              <p className="text-white/80 text-[10px] font-bold uppercase tracking-widest bg-black/60 py-2.5 px-4 rounded-full inline-block">
+                Aponte a câmera para o código de barras do cartão de acesso
+              </p>
+            </div>
+          </div>
+        </div>,
+        document.body
       )}
 
       {/* MODAL DE AUTORIZAÇÃO PARA ALTERAR PRODUTO DO ESTOQUE */}
@@ -2034,37 +2207,6 @@ const StockTab: React.FC<Props> = ({ products, setProducts, onDeleteProduct, set
                 <p className="text-white/60 text-[10px] font-bold uppercase tracking-widest bg-black/40 py-2 px-4 rounded-full inline-block">Aproxime o código lentamente para focar</p>
               </div>
            </div>
-        </div>
-      )}
-
-      {/* MODAL DE CONFIRMAÇÃO DE EXCLUSÃO */}
-      {productToDelete && (
-        <div className="fixed inset-0 bg-slate-950/80 z-[300] flex items-center justify-center p-6 backdrop-blur-sm animate-in fade-in">
-          <div className="bg-white w-full max-w-xs rounded-[2rem] overflow-hidden shadow-2xl animate-in zoom-in-95">
-            <div className="p-8 text-center space-y-4">
-              <div className="w-16 h-16 bg-red-100 text-red-600 rounded-full flex items-center justify-center mx-auto mb-2">
-                <AlertCircle size={32} />
-              </div>
-              <h3 className="font-black text-slate-800 uppercase text-sm">Excluir Produto?</h3>
-              <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest leading-relaxed">
-                Esta ação irá remover o item do estoque permanentemente.
-              </p>
-              <div className="flex gap-2 pt-2">
-                <button 
-                  onClick={() => setProductToDelete(null)} 
-                  className="flex-1 py-4 bg-slate-100 text-slate-500 rounded-xl font-black text-[9px] uppercase tracking-widest"
-                >
-                  Voltar
-                </button>
-                <button 
-                  onClick={confirmDelete} 
-                  className="flex-1 py-4 bg-red-600 text-white rounded-xl font-black text-[9px] uppercase tracking-widest shadow-lg shadow-red-500/20"
-                >
-                  Confirmar
-                </button>
-              </div>
-            </div>
-          </div>
         </div>
       )}
 

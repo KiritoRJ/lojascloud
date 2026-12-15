@@ -112,7 +112,7 @@ const FinanceTab: React.FC<Props> = ({ orders, sales, products, transactions, se
   ];
 
   const sourceData = [
-    { name: 'Ordens de Serviço', value: activeOrders.filter(o => o.status === 'Entregue' && isWithinInterval(parseISO(o.date), { start: startOfDay(periodStart), end: endOfDay(periodEnd) })).reduce((acc, curr) => acc + curr.total, 0) },
+    { name: 'Ordens de Serviço', value: activeOrders.filter(o => String(o.status || '').trim().toLowerCase() === 'entregue' && isWithinInterval(parseISO(o.date), { start: startOfDay(periodStart), end: endOfDay(periodEnd) })).reduce((acc, curr) => acc + curr.total, 0) },
     { name: 'Vendas de Produtos', value: activeSales.filter(s => isWithinInterval(parseISO(s.date), { start: startOfDay(periodStart), end: endOfDay(periodEnd) })).reduce((acc, curr) => acc + curr.finalPrice, 0) },
     { name: 'Entradas Manuais', value: activeTransactions.filter(t => t.type === 'entrada' && isWithinInterval(parseISO(t.date), { start: startOfDay(periodStart), end: endOfDay(periodEnd) })).reduce((acc, curr) => acc + curr.amount, 0) },
   ].filter(d => d.value > 0);
@@ -351,7 +351,7 @@ const FinanceTab: React.FC<Props> = ({ orders, sales, products, transactions, se
 
       // Filtrar itens baseados no flag onlyCanceled
       const reportSales = sales.filter(s => (onlyCanceled ? s.isDeleted : !s.isDeleted) && (!userFilter || s.sellerName === userFilter) && isWithinPeriod(s.date));
-      const reportOrders = orders.filter(o => (onlyCanceled ? o.isDeleted : (!o.isDeleted && o.status === 'Entregue')) && isWithinPeriod(o.date)); 
+      const reportOrders = orders.filter(o => (onlyCanceled ? o.isDeleted : (!o.isDeleted && String(o.status || '').trim().toLowerCase() === 'entregue')) && isWithinPeriod(o.date));
 
       // 1. VENDAS DE PRODUTOS
       let totalSalesCost = 0;
@@ -1864,7 +1864,7 @@ const FinanceTab: React.FC<Props> = ({ orders, sales, products, transactions, se
 
               <p className="text-[9px] text-slate-400 font-bold text-center uppercase leading-relaxed">
                 Este relatório inclui vendas concluídas, canceladas,<br/>
-                O.S. abertas, fechadas e lançamentos manuais.<br/>
+                O.S. entregues e lançamentos manuais.<br/>
                 <span className="text-blue-600">Otimizado para impressora térmica {settings.printerSize}mm.</span>
               </p>
             </div>

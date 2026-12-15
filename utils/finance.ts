@@ -65,10 +65,9 @@ export const useFinanceCalculations = (
   const normalizeData = (): FinancialTransaction[] => {
     const transactions: FinancialTransaction[] = [];
 
-    // OS
+    // OS: apenas Ordens de Serviço com status 'Entregue' são contabilizadas no Financeiro
     orders.forEach(os => {
-      if (!os.isDeleted) {
-        const isPaid = os.status === 'Entregue' || os.status === 'Concluído'; // Assumindo concluído como pago ou a receber
+      if (!os.isDeleted && String(os.status || '').trim().toLowerCase() === 'entregue') {
         transactions.push({
           id: `os-${os.id}`,
           type: 'income',
@@ -78,7 +77,7 @@ export const useFinanceCalculations = (
           description: `OS #${os.id} - ${os.deviceModel}`,
           category: 'Serviços',
           source: 'os',
-          status: isPaid ? 'paid' : 'pending'
+          status: 'paid'
         });
       }
     });

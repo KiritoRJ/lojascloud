@@ -1,12 +1,14 @@
 
 import React, { useState, useMemo, useEffect } from 'react';
 import bcrypt from 'bcryptjs';
-import { Image as ImageIcon, Camera, FileText, Palette, MoveHorizontal, MoreVertical, ArrowLeft, ArrowRight, Check, Layout, Pipette, X, AlertCircle, Users, Shield, ShieldAlert, UserPlus, Trash2, User as UserIcon, Loader2, Lock, MapPin, Phone, KeyRound, Briefcase, Smartphone, Download, Upload, LogOut, Bell, Package, DollarSign, Percent, Save, Edit2, ChevronRight, ChevronDown, Sparkles, Zap, Plus, Store, Key, Building, CreditCard, GitBranch, RefreshCw } from 'lucide-react';
+import { Image as ImageIcon, Camera, FileText, Palette, MoveHorizontal, MoreVertical, ArrowLeft, ArrowRight, Check, Layout, Pipette, X, AlertCircle, Users, Shield, ShieldAlert, UserPlus, Trash2, User as UserIcon, Loader2, Lock, MapPin, Phone, KeyRound, Briefcase, Smartphone, Download, Upload, LogOut, Bell, Package, DollarSign, Percent, Save, Edit2, ChevronRight, ChevronDown, Sparkles, Zap, Plus, Store, Key, Building, CreditCard, GitBranch, RefreshCw, ScanBarcode } from 'lucide-react';
 import { AppSettings, User, ServiceOrder, Product, Sale, Transaction, Employee, Customer } from '../types';
 import { BRAZIL_STATES } from '../utils/taxProfiles';
 import { OnlineDB } from '../utils/api';
 import { OfflineSync } from '../utils/offlineSync';
 import { DEFAULT_COLLABORATOR_TABS, getCollaboratorTabOptionsForStore, resolveCollaboratorTabs } from '../utils/collaboratorTabs';
+import { generateFiscalCardCode } from '../utils/barcode';
+import { FiscalAccessCardModal } from './FiscalAccessCardModal';
 import { db } from '../utils/localDb';
 import CatalogManager from './CatalogManager';
 import AdbVirusCleaner from './AdbVirusCleaner';
@@ -277,6 +279,7 @@ const SettingsTab: React.FC<Props> = ({
   const [newUserPassword, setNewUserPassword] = useState('');
   const [isEditingUser, setIsEditingUser] = useState(false);
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
+  const [accessCardModalData, setAccessCardModalData] = useState<{ name: string; code: string } | null>(null);
 
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [employeeFormData, setEmployeeFormData] = useState<Partial<Employee>>({
@@ -647,6 +650,14 @@ const SettingsTab: React.FC<Props> = ({
     const supervisorPasswordHash = cleanPassword
       ? bcrypt.hashSync(cleanPassword, 10)
       : existingHash;
+    const resolvedCardCode = isFiscalVendas
+      ? (employeeFormData.accessCardCode?.trim() || existingUser?.accessCardCode || existingEmployee?.accessCardCode || existingEmployee?.permissions?.access_card_code || generateFiscalCardCode())
+      : undefined;
+
+    const finalPermissions = {
+      ...resolvedPermissions,
+      ...(resolvedCardCode ? { access_card_code: resolvedCardCode } : {})
+    };
     
     const userForServer: User = {
       id: userId,
@@ -658,6 +669,7 @@ const SettingsTab: React.FC<Props> = ({
       specialty: isFiscalVendas ? 'Fiscal de Vendas' : newUserSpecialty,
       isSalesSupervisor: isFiscalVendas,
       supervisorPasswordHash: isFiscalVendas ? supervisorPasswordHash : undefined,
+      accessCardCode: resolvedCardCode,
       tenantId: tenantId,
       allowedTabs: resolvedTabs
     };
@@ -675,6 +687,7 @@ const SettingsTab: React.FC<Props> = ({
           specialty: isFiscalVendas ? 'Fiscal de Vendas' : newUserSpecialty,
           isSalesSupervisor: isFiscalVendas,
           supervisorPasswordHash: isFiscalVendas ? supervisorPasswordHash : undefined,
+          accessCardCode: resolvedCardCode,
           tenantId: tenantId,
           allowedTabs: resolvedTabs
         };
@@ -687,8 +700,9 @@ const SettingsTab: React.FC<Props> = ({
           name: newUserName,
           photoUrl: newUserPhoto || undefined,
           supervisorPasswordHash: isFiscalVendas ? supervisorPasswordHash : undefined,
+          accessCardCode: resolvedCardCode,
           tenantId: tenantId as any,
-          permissions: resolvedPermissions
+          permissions: finalPermissions
         };
         const empRes = await OnlineDB.upsertEmployee(tenantId, employeeData);
         if (!empRes.success) throw new Error(empRes.message);
@@ -763,6 +777,8 @@ const SettingsTab: React.FC<Props> = ({
     const existingTabs = resolveCollaboratorTabs(
       emp?.permissions?.tabs || user.allowedTabs || settings.collaboratorTabs?.[user.id]
     );
+    const isFiscal = emp?.role === 'fiscal_vendas' || Boolean(user.isSalesSupervisor) || user.specialty === 'Fiscal de Vendas';
+    const resolvedCardCode = emp?.accessCardCode || emp?.permissions?.access_card_code || user.accessCardCode || (isFiscal ? generateFiscalCardCode() : '');
     setIsEditingUser(true);
     setEditingUserId(user.id);
     setNewUserName(user.name);
@@ -773,21 +789,24 @@ const SettingsTab: React.FC<Props> = ({
     if (emp) {
       setEmployeeFormData({
         ...emp,
+        accessCardCode: resolvedCardCode,
         permissions: {
           open_os: emp.permissions?.open_os ?? true,
           sell: emp.permissions?.sell ?? true,
           view_finance: emp.permissions?.view_finance ?? false,
           edit_price: emp.permissions?.edit_price ?? false,
           cancel_sale: emp.permissions?.cancel_sale ?? false,
+          access_card_code: resolvedCardCode || undefined,
           tabs: existingTabs
         }
       });
     } else {
       setEmployeeFormData({
-        role: 'vendedor',
+        role: isFiscal ? 'fiscal_vendas' : 'vendedor',
         status: 'active',
         commissionType: 'sales_percent',
-        permissions: { open_os: true, sell: true, view_finance: false, edit_price: false, cancel_sale: false, tabs: existingTabs }
+        accessCardCode: resolvedCardCode,
+        permissions: { open_os: true, sell: true, view_finance: false, edit_price: isFiscal, cancel_sale: isFiscal, access_card_code: resolvedCardCode || undefined, tabs: existingTabs }
       });
     }
     setIsUserModalOpen(true);
@@ -1307,6 +1326,23 @@ const SettingsTab: React.FC<Props> = ({
                       </button>
                       {isAdmin && (
                         <>
+                          {(emp?.role === 'fiscal_vendas' || user.isSalesSupervisor || user.specialty === 'Fiscal de Vendas') && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const code = emp?.accessCardCode || emp?.permissions?.access_card_code || user.accessCardCode || '';
+                                if (!code) {
+                                  openEditUserModal(user);
+                                  return;
+                                }
+                                setAccessCardModalData({ name: user.name, code });
+                              }}
+                              className="p-3 bg-emerald-50 text-emerald-700 rounded-xl border border-emerald-200 shadow-sm active:scale-90 transition-all hover:bg-emerald-600 hover:text-white"
+                              title="Cartão de Acesso (Código de Barras)"
+                            >
+                              <ScanBarcode size={18} />
+                            </button>
+                          )}
                           <button 
                             onClick={() => openEditUserModal(user)}
                             className="p-3 bg-white text-slate-600 rounded-xl border border-slate-200 shadow-sm active:scale-90 transition-all hover:bg-slate-50"
@@ -1511,9 +1547,13 @@ const SettingsTab: React.FC<Props> = ({
                         onChange={e => {
                           const nextRole = e.target.value as any;
                           const isFiscal = nextRole === 'fiscal_vendas';
+                          const nextCardCode = isFiscal
+                            ? (employeeFormData.accessCardCode?.trim() || generateFiscalCardCode())
+                            : employeeFormData.accessCardCode;
                           setEmployeeFormData({
                             ...employeeFormData,
                             role: nextRole,
+                            accessCardCode: nextCardCode,
                             permissions: {
                               ...employeeFormData.permissions,
                               open_os: employeeFormData.permissions?.open_os ?? true,
@@ -1522,6 +1562,7 @@ const SettingsTab: React.FC<Props> = ({
                               edit_price: isFiscal ? true : (employeeFormData.permissions?.edit_price ?? false),
                               cancel_sale: isFiscal ? true : (employeeFormData.permissions?.cancel_sale ?? false),
                               supervisor_auth: isFiscal,
+                              ...(nextCardCode ? { access_card_code: nextCardCode } : {}),
                               tabs: employeeFormData.permissions?.tabs
                             }
                           });
@@ -1556,7 +1597,7 @@ const SettingsTab: React.FC<Props> = ({
                   </div>
 
                   {/* Senha de Acesso / Autorização de Fiscal de Vendas */}
-                  <div className={`p-3.5 rounded-2xl border space-y-2 transition-all ${
+                  <div className={`p-3.5 rounded-2xl border space-y-2.5 transition-all ${
                     employeeFormData.role === 'fiscal_vendas'
                       ? 'bg-emerald-50/70 border-emerald-200'
                       : 'bg-slate-50 border-slate-100'
@@ -1584,9 +1625,50 @@ const SettingsTab: React.FC<Props> = ({
                       className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-xl outline-none font-bold text-xs focus:border-emerald-500 transition-all"
                     />
                     {employeeFormData.role === 'fiscal_vendas' && (
-                      <p className="text-[10px] text-emerald-800 font-medium leading-snug">
-                        Esta senha permite autorizar a exclusão de itens do sistema, alteração de produtos no estoque e alteração de preço direto no carrinho de vendas.
-                      </p>
+                      <>
+                        <div className="pt-2 border-t border-emerald-200/70 space-y-2">
+                          <label className="text-[9px] font-black uppercase tracking-widest text-emerald-800 flex items-center gap-1.5">
+                            <ScanBarcode size={12} />
+                            Código de Barras do Cartão de Acesso
+                          </label>
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              value={employeeFormData.accessCardCode || ''}
+                              onChange={(e) => setEmployeeFormData({ ...employeeFormData, accessCardCode: e.target.value })}
+                              placeholder="Ex: 799000123456 ou bipe o crachá"
+                              className="flex-1 min-w-0 px-3 py-2 bg-white border border-emerald-200 rounded-xl outline-none font-mono font-bold text-xs focus:border-emerald-500 transition-all"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setEmployeeFormData({ ...employeeFormData, accessCardCode: generateFiscalCardCode() })}
+                              className="px-2.5 py-2 bg-white hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-xl text-[9px] font-black uppercase tracking-wider flex items-center gap-1 shrink-0 transition-colors"
+                              title="Gerar novo código"
+                            >
+                              <RefreshCw size={11} />
+                              Gerar
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const code = (employeeFormData.accessCardCode || '').trim() || generateFiscalCardCode();
+                                if (!employeeFormData.accessCardCode?.trim()) {
+                                  setEmployeeFormData({ ...employeeFormData, accessCardCode: code });
+                                }
+                                setAccessCardModalData({ name: newUserName || 'Fiscal de Vendas', code });
+                              }}
+                              className="px-2.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-[9px] font-black uppercase tracking-wider flex items-center gap-1 shrink-0 transition-colors"
+                              title="Ver / Imprimir Cartão"
+                            >
+                              <ScanBarcode size={11} />
+                              Cartão
+                            </button>
+                          </div>
+                        </div>
+                        <p className="text-[10px] text-emerald-800 font-medium leading-snug">
+                          A senha ou o código de barras do cartão permite autorizar a exclusão de itens do estoque, alterações de estoque e alterações de preço no carrinho.
+                        </p>
+                      </>
                     )}
                   </div>
 
@@ -3021,6 +3103,14 @@ const SettingsTab: React.FC<Props> = ({
         storeName={settings.storeName || 'Minha Loja'}
         currentCredits={aiCredits}
         onCreditsUpdated={(newCredits) => setAiCredits(newCredits)}
+      />
+      <FiscalAccessCardModal
+        isOpen={Boolean(accessCardModalData)}
+        onClose={() => setAccessCardModalData(null)}
+        employeeName={accessCardModalData?.name || 'Fiscal de Vendas'}
+        cardCode={accessCardModalData?.code || ''}
+        storeName={settings.storeName}
+        storeLogoUrl={settings.logoUrl}
       />
     </div>
   );

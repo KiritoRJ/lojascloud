@@ -171,7 +171,7 @@ export default async function handler(req: any, res: any) {
         }
       }
 
-      // 2. Se permitido para a operação, valida senha de Fiscal de Vendas da loja
+      // 2. Se permitido para a operação, valida senha ou código de cartão de acesso de Fiscal de Vendas da loja
       if (tenantId && allowFiscalSupervisor) {
         const { data: fiscalUsers } = await supabase
           .from('users')
@@ -190,7 +190,71 @@ export default async function handler(req: any, res: any) {
                 return res.status(200).json({
                   success: true,
                   isFiscalSupervisor: true,
-                  authorizedBy: fu.name || 'Fiscal de Vendas'
+                  authorizedBy: fu.name || 'Fiscal de Vendas',
+                  authMethod: 'password'
+                });
+              }
+            }
+          }
+        }
+
+        // 2b. Verifica código de barras do cartão de acesso em employees.permissions.access_card_code
+        const { data: fiscalEmployees } = await supabase
+          .from('employees')
+          .select('id, name, role, status, permissions')
+          .eq('tenant_id', tenantId)
+          .eq('role', 'fiscal_vendas')
+          .neq('status', 'deleted');
+
+        if (Array.isArray(fiscalEmployees)) {
+          for (const fe of fiscalEmployees) {
+            if (fe.status === 'inactive') continue;
+            const cardCode = fe?.permissions?.access_card_code;
+            if (cardCode && String(cardCode).trim() === cleanPassword) {
+              return res.status(200).json({
+                success: true,
+                isFiscalSupervisor: true,
+                authorizedBy: fe.name || 'Fiscal de Vendas',
+                authMethod: 'access_card'
+              });
+            }
+          }
+        }
+
+        // 2c. Verifica também settings.users armazenado em cloud_data
+        const { data: cloudSettingsRow } = await supabase
+          .from('cloud_data')
+          .select('data_json')
+          .eq('tenant_id', tenantId)
+          .eq('store_key', 'settings')
+          .maybeSingle();
+
+        const cloudUsers = cloudSettingsRow?.data_json?.users;
+        if (Array.isArray(cloudUsers)) {
+          for (const cu of cloudUsers) {
+            const isSupervisor = Boolean(
+              cu?.isSalesSupervisor ||
+              cu?.specialty === 'Fiscal de Vendas' ||
+              cu?.role === 'fiscal_vendas'
+            );
+            if (!isSupervisor) continue;
+            if (cu.accessCardCode && String(cu.accessCardCode).trim() === cleanPassword) {
+              return res.status(200).json({
+                success: true,
+                isFiscalSupervisor: true,
+                authorizedBy: cu.name || 'Fiscal de Vendas',
+                authMethod: 'access_card'
+              });
+            }
+            const hash = cu.supervisorPasswordHash || cu.password;
+            if (hash) {
+              const match = await comparePassword(cleanPassword, hash);
+              if (match) {
+                return res.status(200).json({
+                  success: true,
+                  isFiscalSupervisor: true,
+                  authorizedBy: cu.name || 'Fiscal de Vendas',
+                  authMethod: 'password'
                 });
               }
             }
@@ -215,7 +279,7 @@ export default async function handler(req: any, res: any) {
       return res.status(401).json({
         success: false,
         message: allowFiscalSupervisor
-          ? 'Senha do Administrador ou Fiscal de Vendas incorreta.'
+          ? 'Senha ou código de barras do cartão do Fiscal de Vendas incorreto.'
           : 'Senha de administrador ou Super ADM incorreta.'
       });
     } catch (err: any) {

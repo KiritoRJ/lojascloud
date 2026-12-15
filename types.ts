@@ -123,6 +123,7 @@ export interface User {
   specialty?: 'Vendedor' | 'Técnico' | 'Fiscal de Vendas' | 'Outros' | string;
   isSalesSupervisor?: boolean;
   supervisorPasswordHash?: string;
+  accessCardCode?: string;
   tenantId?: string;
   allowedTabs?: CollaboratorTabsMap;
 }
@@ -627,6 +628,7 @@ export interface Employee {
   admissionDate: string;
   photoUrl?: string;
   supervisorPasswordHash?: string;
+  accessCardCode?: string;
   salaryBase: number;
   // Commission Settings
   commissionType: 'sales_percent' | 'profit_percent' | 'mixed';
@@ -640,6 +642,7 @@ export interface Employee {
     edit_price: boolean;
     cancel_sale: boolean;
     supervisor_auth?: boolean;
+    access_card_code?: string;
     tabs?: CollaboratorTabsMap;
   };
 }

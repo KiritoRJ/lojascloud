@@ -17,19 +17,24 @@ import {
   Check,
   MapPin,
   Phone,
-  Smartphone,
-  Download,
   ShieldCheck,
   Truck,
   ArrowUpDown,
   Package,
   Percent,
-  ExternalLink
+  ExternalLink,
+  Wrench,
+  Clock,
+  Sparkles
 } from 'lucide-react';
-import { Product, AppSettings } from '../types';
+import { Product, AppSettings, CatalogService } from '../types';
 import { OnlineDB } from '../utils/api';
-import { InstallAppModal } from './InstallAppModal';
-import { isAppRunningStandalone } from '../utils/usePWAInstall';
+
+import heroRetailImg from '../src/assets/images/hero_retail_showcase_1797423887948.jpg';
+import heroTechServicesImg from '../src/assets/images/hero_tech_services_1797423887470.jpg';
+import heroFlashDealsImg from '../src/assets/images/hero_flash_deals_1797423888151.jpg';
+import serviceSmartphoneRepairImg from '../src/assets/images/service_smartphone_repair_1797423888763.jpg';
+import serviceMaintenanceImg from '../src/assets/images/service_maintenance_upgrade_1797423890531.jpg';
 
 interface CustomerCatalogProps {
   tenantId?: string | null;
@@ -40,6 +45,17 @@ interface CustomerCatalogProps {
 interface CartItem {
   product: Product;
   quantity: number;
+}
+
+interface ResolvedHeroSlide {
+  id: string;
+  eyebrow: string;
+  title: string;
+  subtitle: string;
+  ctaLabel: string;
+  ctaAction: 'offers' | 'services' | 'products' | 'whatsapp';
+  imageUrl: string;
+  serviceRef?: CatalogService;
 }
 
 type SortOption = 'featured' | 'discount' | 'price_asc' | 'price_desc' | 'name_asc';
@@ -75,6 +91,26 @@ const getPricingInfo = (product: Product) => {
   };
 };
 
+const getServicePricingInfo = (service: CatalogService) => {
+  const normal = Number(service.price || 0);
+  const promo = Number(service.promotionalPrice || 0);
+  const mode = service.priceDisplayMode || 'starting_at';
+  const isQuote = mode === 'quote' || (normal <= 0 && promo <= 0);
+  const hasDiscount = !isQuote && promo > 0 && normal > 0 && promo < normal;
+  const current = hasDiscount ? promo : promo > 0 ? promo : normal;
+  const original = hasDiscount ? normal : null;
+  const discountPercent = hasDiscount ? Math.max(1, Math.round(((normal - promo) / normal) * 100)) : 0;
+  const prefix = !isQuote && mode === 'starting_at' ? 'A partir de ' : '';
+
+  return {
+    isQuote,
+    current,
+    original,
+    discountPercent,
+    prefix
+  };
+};
+
 const normalizeWhatsAppPhone = (rawPhone?: string | null): string | null => {
   if (!rawPhone) return null;
   const digits = rawPhone.replace(/\D/g, '');
@@ -91,8 +127,7 @@ const buildWhatsAppHref = (rawPhone: string | undefined | null, message: string)
 
 const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
   tenantId,
-  catalogSlug,
-  deferredPrompt
+  catalogSlug
 }) => {
   const [products, setProducts] = useState<Product[]>([]);
   const [settings, setSettings] = useState<AppSettings | null>(null);
@@ -102,11 +137,16 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [sortBy, setSortBy] = useState<SortOption>('featured');
+  const [activeHeroIndex, setActiveHeroIndex] = useState(0);
+  const [isHeroPaused, setIsHeroPaused] = useState(false);
 
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [activeMediaIndex, setActiveMediaIndex] = useState(0);
   const [modalViewTab, setModalViewTab] = useState<'photos' | 'video'>('photos');
   const [modalQty, setModalQty] = useState(1);
+
+  const [selectedService, setSelectedService] = useState<CatalogService | null>(null);
+  const [activeServiceMediaIndex, setActiveServiceMediaIndex] = useState(0);
 
   const [cart, setCart] = useState<CartItem[]>([]);
   const [isCartOpen, setIsCartOpen] = useState(false);
@@ -116,13 +156,6 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
 
   const [resolvedTikToks, setResolvedTikToks] = useState<Record<string, string>>({});
   const [toastMessage, setToastMessage] = useState<string | null>(null);
-
-  const [isInstallModalOpen, setIsInstallModalOpen] = useState(false);
-  const [isInstallBannerDismissed, setIsInstallBannerDismissed] = useState(false);
-  const [pwaPrompt, setPwaPrompt] = useState<any>(
-    deferredPrompt || (typeof window !== 'undefined' ? (window as any).deferredPrompt : null)
-  );
-  const [isStandalone, setIsStandalone] = useState(() => isAppRunningStandalone());
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -135,59 +168,17 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
   }, [toastMessage]);
 
   useEffect(() => {
-    setIsStandalone(isAppRunningStandalone());
-
-    const handlePrompt = (e: any) => {
-      e.preventDefault();
-      setPwaPrompt(e);
-      (window as any).deferredPrompt = e;
-    };
-
-    window.addEventListener('beforeinstallprompt', handlePrompt);
-    if (typeof window !== 'undefined' && (window as any).deferredPrompt) {
-      setPwaPrompt((window as any).deferredPrompt);
-    }
-
-    return () => window.removeEventListener('beforeinstallprompt', handlePrompt);
-  }, []);
-
-  useEffect(() => {
-    if (deferredPrompt) {
-      setPwaPrompt(deferredPrompt);
-      if (typeof window !== 'undefined') {
-        (window as any).deferredPrompt = deferredPrompt;
-      }
-    }
-  }, [deferredPrompt]);
-
-  const handleInstallClick = async () => {
-    const promptToUse = pwaPrompt || (typeof window !== 'undefined' ? (window as any).deferredPrompt : null);
-    if (promptToUse) {
-      try {
-        promptToUse.prompt();
-        const { outcome } = await promptToUse.userChoice;
-        if (outcome === 'accepted') {
-          setPwaPrompt(null);
-          if (typeof window !== 'undefined') (window as any).deferredPrompt = null;
-          setIsInstallModalOpen(false);
-          setIsStandalone(true);
-          return;
-        }
-      } catch (err) {
-        console.error('Erro ao acionar instalação nativa:', err);
-      }
-    }
-    setIsInstallModalOpen(true);
-  };
-
-  useEffect(() => {
     const loadCatalog = async () => {
       try {
         let activeTenantId = tenantId;
 
         if (catalogSlug) {
           activeTenantId = await OnlineDB.getTenantIdBySlug(catalogSlug);
-        } else if (activeTenantId && !activeTenantId.startsWith('LOJA_') && !activeTenantId.startsWith('T_')) {
+        } else if (
+          activeTenantId &&
+          !activeTenantId.startsWith('LOJA_') &&
+          !activeTenantId.startsWith('T_')
+        ) {
           const resolved = await OnlineDB.getTenantIdBySlug(activeTenantId);
           if (resolved) activeTenantId = resolved;
         }
@@ -200,7 +191,6 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
             const available = data.products.filter(p => Number(p.quantity || 0) > 0);
             setProducts(available);
 
-            // Check if a shared URL points directly to a product (?produto=id)
             if (typeof window !== 'undefined') {
               const params = new URLSearchParams(window.location.search);
               const targetProductId = params.get('produto');
@@ -292,6 +282,15 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
     }
   }, [products]);
 
+  const activeServices = useMemo(() => {
+    return (settings?.catalogServices || []).filter(s => s.isActive !== false);
+  }, [settings?.catalogServices]);
+
+  const heroFeaturedServices = useMemo(() => {
+    const marked = activeServices.filter(s => s.isHeroFeatured);
+    return marked.length > 0 ? marked : activeServices.slice(0, 1);
+  }, [activeServices]);
+
   const categories = useMemo(() => {
     const map = new Map<string, number>();
     products.forEach(p => {
@@ -311,22 +310,139 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
 
   const hasVideoProducts = useMemo(() => products.some(p => Boolean(p.videoUrl)), [products]);
 
-  const spotlightProduct = useMemo(() => {
-    if (promoProducts.length > 0) return promoProducts[0];
-    const withPhoto = products.find(p => Boolean(p.photo));
-    return withPhoto || products[0] || null;
-  }, [promoProducts, products]);
+  const storeDisplayName = settings?.storeTradeName || settings?.storeName || 'Loja Oficial';
+  const brandAccent = settings?.themePrimary || '#2563EB';
+  const storeLocation = [settings?.storeCity, settings?.storeState].filter(Boolean).join(' - ');
+
+  const generalWhatsAppHref = buildWhatsAppHref(
+    settings?.storePhone,
+    `Olá! Estou vendo o catálogo online da *${storeDisplayName}* e gostaria de tirar uma dúvida.`
+  );
+
+  // Build Hero Slides from merchant custom banners + hero-featured services + flagship defaults
+  const heroSlides = useMemo<ResolvedHeroSlide[]>(() => {
+    const slides: ResolvedHeroSlide[] = [];
+    const customHeroes = (settings?.catalogHeroes || []).filter(h => h.isActive !== false);
+
+    customHeroes.forEach((h, idx) => {
+      slides.push({
+        id: h.id,
+        eyebrow: h.eyebrow || 'Campanha Oficial',
+        title: h.title,
+        subtitle:
+          h.subtitle ||
+          `Confira condições exclusivas e atendimento imediato na ${storeDisplayName}.`,
+        ctaLabel: h.ctaLabel || 'Ver Agora',
+        ctaAction: h.ctaAction || 'offers',
+        imageUrl: h.imageUrl || (idx % 2 === 0 ? heroRetailImg : heroFlashDealsImg)
+      });
+    });
+
+    // If merchant marked Hero Services with custom images, surface top Hero Service in carousel too
+    heroFeaturedServices.slice(0, 2).forEach((srv, idx) => {
+      const sp = getServicePricingInfo(srv);
+      slides.push({
+        id: `srv-hero-${srv.id}`,
+        eyebrow: `${srv.category || 'Serviço Especializado'}${srv.turnaroundTime ? ` · ${srv.turnaroundTime}` : ''}`,
+        title: srv.title,
+        subtitle:
+          srv.description ||
+          (sp.isQuote
+            ? 'Solicite diagnóstico e orçamento personalizado direto no WhatsApp da loja.'
+            : `${sp.prefix}${formatBRL(sp.current)} · Qualidade e garantia na ${storeDisplayName}.`),
+        ctaLabel: 'Solicitar Orçamento',
+        ctaAction: 'services',
+        imageUrl: srv.imageUrl || (idx % 2 === 0 ? heroTechServicesImg : serviceSmartphoneRepairImg),
+        serviceRef: srv
+      });
+    });
+
+    // Fallback Flagship Slides when merchant hasn't uploaded custom banners yet
+    if (customHeroes.length === 0) {
+      slides.unshift({
+        id: 'default-retail-hero',
+        eyebrow: storeLocation ? `Vitrine Oficial · ${storeLocation}` : 'Vitrine Oficial Online',
+        title:
+          promoProducts.length > 0
+            ? `Ofertas imperdíveis com até ${promoProducts[0] ? getPricingInfo(promoProducts[0]).discountPercent || 20 : 20}% OFF na ${storeDisplayName}`
+            : `Lançamentos e destaques exclusivos na ${storeDisplayName}`,
+        subtitle:
+          products.length > 0
+            ? 'Produtos selecionados com estoque em tempo real, entrega rápida ou retirada e atendimento direto no WhatsApp.'
+            : 'Solicite seu atendimento especializado e consulte disponibilidade em segundos pelo WhatsApp.',
+        ctaLabel: promoProducts.length > 0 ? 'Ver Ofertas em Destaque' : 'Explorar Produtos',
+        ctaAction: promoProducts.length > 0 ? 'offers' : 'products',
+        imageUrl: settings?.salesBannerUrl || heroRetailImg
+      });
+
+      if (heroFeaturedServices.length === 0) {
+        slides.push({
+          id: 'default-deals-hero',
+          eyebrow: 'Atendimento Especializado',
+          title: 'Compra segura e suporte direto com nossa equipe no WhatsApp',
+          subtitle:
+            'Tire dúvidas técnicas, confirme disponibilidade na hora e receba seu pedido com agilidade.',
+          ctaLabel: 'Chamar no WhatsApp',
+          ctaAction: 'whatsapp',
+          imageUrl: heroFlashDealsImg
+        });
+      }
+    }
+
+    return slides;
+  }, [
+    settings?.catalogHeroes,
+    settings?.salesBannerUrl,
+    heroFeaturedServices,
+    storeLocation,
+    promoProducts,
+    storeDisplayName,
+    products.length
+  ]);
+
+  useEffect(() => {
+    if (activeHeroIndex >= heroSlides.length) {
+      setActiveHeroIndex(0);
+    }
+  }, [heroSlides.length, activeHeroIndex]);
+
+  useEffect(() => {
+    if (heroSlides.length <= 1 || isHeroPaused) return;
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReducedMotion) return;
+
+    const timer = setInterval(() => {
+      setActiveHeroIndex(prev => (prev + 1) % heroSlides.length);
+    }, 6500);
+
+    return () => clearInterval(timer);
+  }, [heroSlides.length, isHeroPaused]);
+
+  const filteredServices = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    if (!query) return activeServices;
+    return activeServices.filter(
+      s =>
+        s.title.toLowerCase().includes(query) ||
+        (s.category && s.category.toLowerCase().includes(query)) ||
+        (s.description && s.description.toLowerCase().includes(query))
+    );
+  }, [activeServices, searchQuery]);
 
   const filteredProducts = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
 
     const list = products.filter(p => {
+      if (selectedCategory === 'services') return false;
       if (selectedCategory === 'ofertas' && !getPricingInfo(p).isPromo) return false;
       if (selectedCategory === 'videos' && !p.videoUrl) return false;
       if (
         selectedCategory !== 'all' &&
         selectedCategory !== 'ofertas' &&
         selectedCategory !== 'videos' &&
+        selectedCategory !== 'products' &&
         p.category?.trim() !== selectedCategory
       ) {
         return false;
@@ -351,7 +467,6 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
       if (sortBy === 'price_asc') return pa.currentPrice - pb.currentPrice;
       if (sortBy === 'price_desc') return pb.currentPrice - pa.currentPrice;
       if (sortBy === 'name_asc') return a.name.localeCompare(b.name, 'pt-BR');
-      // featured: promotions first, then with photo
       if (Number(pb.isPromo) !== Number(pa.isPromo)) return Number(pb.isPromo) - Number(pa.isPromo);
       if (pb.discountPercent !== pa.discountPercent) return pb.discountPercent - pa.discountPercent;
       return Number(Boolean(b.photo)) - Number(Boolean(a.photo));
@@ -413,23 +528,27 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
     setModalQty(1);
   };
 
+  const openServiceModal = (service: CatalogService) => {
+    setSelectedService(service);
+    setActiveServiceMediaIndex(0);
+  };
+
   const handleShare = async (product?: Product) => {
     if (typeof window === 'undefined') return;
     const shareUrl = product
       ? `${window.location.origin}${window.location.pathname}?produto=${encodeURIComponent(product.id)}`
       : window.location.href;
-    const storeTitle = settings?.storeTradeName || settings?.storeName || 'Catálogo Online';
-    const title = product ? `${product.name} — ${storeTitle}` : storeTitle;
+    const title = product ? `${product.name} — ${storeDisplayName}` : storeDisplayName;
     const text = product
-      ? `Confira ${product.name} por ${formatBRL(getPricingInfo(product).currentPrice)} na ${storeTitle}`
-      : `Confira o catálogo completo da ${storeTitle}!`;
+      ? `Confira ${product.name} por ${formatBRL(getPricingInfo(product).currentPrice)} na ${storeDisplayName}`
+      : `Confira o catálogo completo da ${storeDisplayName}!`;
 
     if (navigator.share) {
       try {
         await navigator.share({ title, text, url: shareUrl });
         return;
       } catch {
-        // user canceled or unsupported, fallback to clipboard
+        // user canceled
       }
     }
 
@@ -463,15 +582,6 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
     return url;
   };
 
-  const storeDisplayName = settings?.storeTradeName || settings?.storeName || 'Loja Oficial';
-  const brandAccent = settings?.themePrimary || '#2563EB';
-  const storeLocation = [settings?.storeCity, settings?.storeState].filter(Boolean).join(' - ');
-
-  const generalWhatsAppHref = buildWhatsAppHref(
-    settings?.storePhone,
-    `Olá! Estou vendo o catálogo online da *${storeDisplayName}* e gostaria de tirar uma dúvida.`
-  );
-
   const buildProductWhatsAppHref = (product: Product, qty = 1) => {
     const pricing = getPricingInfo(product);
     const total = pricing.currentPrice * qty;
@@ -479,13 +589,30 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
       `Olá, *${storeDisplayName}*! Tenho interesse neste produto do catálogo:`,
       ``,
       `• *${product.name}*`,
-      qty > 1 ? `• Quantidade: ${qty} un.` : `• Quantidade: 1 un.`,
+      `• Quantidade: ${qty} un.`,
       pricing.originalPrice
         ? `• Preço promocional: ${formatBRL(pricing.currentPrice)} (de ${formatBRL(pricing.originalPrice)} • -${pricing.discountPercent}% OFF)`
         : `• Preço: ${formatBRL(pricing.currentPrice)}`,
       qty > 1 ? `• Total: *${formatBRL(total)}*` : '',
       ``,
       `Ainda está disponível?`
+    ].filter(Boolean);
+    return buildWhatsAppHref(settings?.storePhone, lines.join('\n'));
+  };
+
+  const buildServiceWhatsAppHref = (service: CatalogService) => {
+    const sp = getServicePricingInfo(service);
+    const lines = [
+      `Olá, *${storeDisplayName}*! Gostaria de solicitar orçamento/atendimento para este serviço:`,
+      ``,
+      `• *${service.title}*`,
+      service.category ? `• Categoria: ${service.category}` : '',
+      sp.isQuote
+        ? `• Valor: Sob consulta`
+        : `• Valor informado: ${sp.prefix}${formatBRL(sp.current)}`,
+      service.turnaroundTime ? `• Prazo/Garantia: ${service.turnaroundTime}` : '',
+      ``,
+      `Como podemos agendar?`
     ].filter(Boolean);
     return buildWhatsAppHref(settings?.storePhone, lines.join('\n'));
   };
@@ -519,6 +646,35 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
     showToast('O lojista ainda não configurou o número de WhatsApp nas configurações.');
   };
 
+  const handleHeroAction = (slide: ResolvedHeroSlide) => {
+    if (slide.serviceRef) {
+      openServiceModal(slide.serviceRef);
+      return;
+    }
+    if (slide.ctaAction === 'offers') {
+      setSelectedCategory('ofertas');
+      document.getElementById('catalogo-produtos')?.scrollIntoView({ behavior: 'smooth' });
+      return;
+    }
+    if (slide.ctaAction === 'services') {
+      if (activeServices.length > 0) {
+        setSelectedCategory('services');
+        document.getElementById('catalogo-servicos')?.scrollIntoView({ behavior: 'smooth' });
+      } else {
+        document.getElementById('catalogo-produtos')?.scrollIntoView({ behavior: 'smooth' });
+      }
+      return;
+    }
+    if (slide.ctaAction === 'products') {
+      setSelectedCategory('all');
+      document.getElementById('catalogo-produtos')?.scrollIntoView({ behavior: 'smooth' });
+      return;
+    }
+    if (slide.ctaAction === 'whatsapp' && !generalWhatsAppHref) {
+      renderWhatsAppMissingNotice();
+    }
+  };
+
   if (loading) {
     return (
       <div
@@ -529,12 +685,14 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
           <Loader2 size={24} className="animate-spin text-blue-600" />
         </div>
         <p className="text-sm font-semibold text-slate-800">Carregando vitrine da loja...</p>
-        <p className="text-xs text-slate-500 mt-1">Buscando produtos e promoções disponíveis</p>
+        <p className="text-xs text-slate-500 mt-1">Buscando produtos, serviços e ofertas disponíveis</p>
       </div>
     );
   }
 
-  if (!settings || products.length === 0) {
+  const customHeroesCount = (settings?.catalogHeroes || []).filter(h => h.isActive !== false).length;
+
+  if (!settings || (products.length === 0 && activeServices.length === 0 && customHeroesCount === 0)) {
     return (
       <div
         className="min-h-screen bg-[#F8FAFC] flex flex-col items-center justify-center p-6 text-center text-slate-900"
@@ -545,11 +703,11 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
             <ShoppingBag size={30} />
           </div>
           <h1 className="text-xl font-extrabold text-slate-900 mb-2">
-            {settings ? `${storeDisplayName} está atualizando o estoque` : 'Catálogo indisponível'}
+            {settings ? `${storeDisplayName} está atualizando a vitrine` : 'Catálogo indisponível'}
           </h1>
           <p className="text-sm text-slate-500 leading-relaxed mb-6">
             {settings
-              ? 'No momento não há produtos disponíveis na vitrine online. Fale direto com nossa equipe pelo WhatsApp para consultar novidades.'
+              ? 'No momento não há produtos ou serviços publicados na vitrine online. Fale direto com nossa equipe pelo WhatsApp.'
               : 'Verifique se o link do catálogo está correto ou peça um novo link ao lojista.'}
           </p>
           {generalWhatsAppHref && (
@@ -574,49 +732,30 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
       )
     : [];
 
+  const selectedServicePhotos = selectedService
+    ? [selectedService.imageUrl, ...(selectedService.additionalImages || [])].filter(
+        (src): src is string => Boolean(src)
+      )
+    : [];
+
   const cartWhatsAppHref = buildCartWhatsAppHref();
+  const currentHero = heroSlides[activeHeroIndex] || heroSlides[0];
+  const showServicesSection =
+    activeServices.length > 0 &&
+    (selectedCategory === 'all' || selectedCategory === 'services');
+  const showProductsSection =
+    products.length > 0 && selectedCategory !== 'services';
 
   return (
     <div
       className="min-h-screen bg-[#F8FAFC] text-slate-900 flex flex-col selection:bg-blue-100 selection:text-blue-900"
       style={{ fontFamily: "'Plus Jakarta Sans', 'DM Sans', sans-serif" }}
     >
-      {/* Slim Dismissible PWA Install Bar (<= 40px height) */}
-      {!isStandalone && !isInstallBannerDismissed && (
-        <div className="bg-slate-900 text-white px-3 sm:px-6 h-10 flex items-center justify-between gap-2 text-xs border-b border-slate-800">
-          <div className="flex items-center gap-2 min-w-0">
-            <Smartphone size={14} className="text-blue-400 shrink-0" />
-            <span className="truncate font-medium text-slate-200">
-              Instale o app de <strong className="text-white">{storeDisplayName}</strong> para acessar em 1 toque
-            </span>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={handleInstallClick}
-              className="px-2.5 py-1 bg-white text-slate-900 hover:bg-slate-100 rounded-md font-bold text-[11px] inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <Download size={12} />
-              <span>Instalar</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsInstallBannerDismissed(true)}
-              className="p-1 text-slate-400 hover:text-white transition-colors cursor-pointer"
-              aria-label="Fechar aviso"
-            >
-              <X size={14} />
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Sticky Storefront Header (Optimized for PC & Mobile) */}
+      {/* Sticky Storefront Header */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80 shadow-[0_1px_12px_-4px_rgba(15,23,42,0.06)]">
         <div className="max-w-[1400px] mx-auto px-3 sm:px-6 lg:px-8">
-          {/* Primary Bar */}
           <div className="h-14 md:h-[72px] flex items-center justify-between gap-3 md:gap-6">
-            {/* Left: Store Identity */}
+            {/* Brand Zone */}
             <button
               type="button"
               onClick={() => {
@@ -631,23 +770,19 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
                   <img
                     src={settings.logoUrl}
                     alt={storeDisplayName}
+                    referrerPolicy="no-referrer"
                     className="w-full h-full object-cover"
                   />
                 ) : (
                   <ShoppingBag size={20} style={{ color: brandAccent }} />
                 )}
               </div>
-              <div className="min-w-0">
-                <span className="block font-extrabold text-sm md:text-lg text-slate-900 tracking-tight truncate group-hover:text-blue-600 transition-colors">
-                  {storeDisplayName}
-                </span>
-                <span className="hidden sm:block text-[11px] font-medium text-slate-500 truncate">
-                  {storeLocation || 'Catálogo Oficial Online'}
-                </span>
-              </div>
+              <span className="font-extrabold text-sm md:text-lg text-slate-900 tracking-tight truncate group-hover:text-blue-600 transition-colors whitespace-nowrap">
+                {storeDisplayName}
+              </span>
             </button>
 
-            {/* Center: Desktop Wide Search */}
+            {/* Desktop Wide Search */}
             <div className="hidden md:flex flex-1 max-w-xl">
               <div className="relative w-full">
                 <Search
@@ -658,7 +793,7 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
                   type="text"
                   value={searchQuery}
                   onChange={e => setSearchQuery(e.target.value)}
-                  placeholder="O que você está procurando hoje?"
+                  placeholder="Buscar produtos, serviços, marcas ou códigos..."
                   className="w-full h-11 pl-10 pr-10 bg-slate-100/90 hover:bg-slate-100 focus:bg-white border border-slate-200 focus:border-blue-500 rounded-xl text-sm text-slate-900 placeholder:text-slate-400 outline-none transition-all"
                 />
                 {searchQuery && (
@@ -674,22 +809,8 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
               </div>
             </div>
 
-            {/* Right: Store Actions & Bag */}
+            {/* Right Actions */}
             <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
-              {promoProducts.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedCategory('ofertas');
-                    document.getElementById('catalogo-produtos')?.scrollIntoView({ behavior: 'smooth' });
-                  }}
-                  className="hidden lg:inline-flex items-center gap-1.5 h-10 px-3.5 rounded-xl text-xs font-bold text-rose-600 bg-rose-50 hover:bg-rose-100 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <Percent size={14} />
-                  <span>Ofertas ({promoProducts.length})</span>
-                </button>
-              )}
-
               {generalWhatsAppHref ? (
                 <a
                   href={generalWhatsAppHref}
@@ -732,7 +853,8 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
                 <span
                   className="min-w-[20px] h-5 px-1.5 rounded-md text-[11px] font-extrabold flex items-center justify-center tabular-nums"
                   style={{
-                    backgroundColor: cartTotals.totalItems > 0 ? brandAccent : 'rgba(255,255,255,0.16)',
+                    backgroundColor:
+                      cartTotals.totalItems > 0 ? brandAccent : 'rgba(255,255,255,0.16)',
                     color: '#FFFFFF'
                   }}
                 >
@@ -742,7 +864,7 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
             </div>
           </div>
 
-          {/* Mobile Inline Search Row (Compact, fast thumb reach) */}
+          {/* Mobile Compact Search */}
           <div className="md:hidden pb-2.5">
             <div className="relative w-full">
               <Search
@@ -753,7 +875,7 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
                 type="text"
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
-                placeholder="Buscar produto ou código..."
+                placeholder="Buscar produto ou serviço..."
                 className="w-full h-10 pl-9 pr-9 bg-slate-100 focus:bg-white border border-slate-200 focus:border-blue-500 rounded-xl text-sm text-slate-900 placeholder:text-slate-400 outline-none transition-all"
               />
               {searchQuery && (
@@ -786,8 +908,23 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
                     : 'bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-900'
                 }`}
               >
-                Todos ({products.length})
+                Início
               </button>
+
+              {activeServices.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedCategory('services')}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                    selectedCategory === 'services'
+                      ? 'bg-blue-600 text-white'
+                      : 'bg-blue-50 text-blue-700 hover:bg-blue-100'
+                  }`}
+                >
+                  <Wrench size={12} />
+                  <span>Serviços ({activeServices.length})</span>
+                </button>
+              )}
 
               {promoProducts.length > 0 && (
                 <button
@@ -835,190 +972,405 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
               ))}
             </nav>
 
-            <span className="hidden lg:block text-xs font-medium text-slate-500 whitespace-nowrap shrink-0">
-              {products.length} {products.length === 1 ? 'item disponível' : 'itens disponíveis'}
+            <span className="hidden lg:block text-xs font-medium text-slate-500 whitespace-nowrap shrink-0 tabular-nums">
+              {products.length > 0 ? `${products.length} produtos` : ''}
+              {products.length > 0 && activeServices.length > 0 ? ' · ' : ''}
+              {activeServices.length > 0 ? `${activeServices.length} serviços` : ''}
             </span>
           </div>
         </div>
       </header>
 
       <main className="flex-1">
-        {/* Hero Showcase (Only when browsing main storefront unfiltered) */}
-        {selectedCategory === 'all' && !searchQuery.trim() && (
+        {/* Widescreen Flagship Hero Carousel (PC & Mobile Optimized) */}
+        {selectedCategory === 'all' && !searchQuery.trim() && currentHero && (
           <section className="max-w-[1400px] mx-auto px-3 sm:px-6 lg:px-8 pt-4 sm:pt-6">
-            <div className="bg-white border border-slate-200/90 rounded-2xl sm:rounded-3xl overflow-hidden shadow-xs">
-              <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
-                {/* Left Editorial Hero Column */}
-                <div className="lg:col-span-7 p-5 sm:p-8 lg:p-10 flex flex-col justify-between bg-gradient-to-br from-slate-900 via-slate-900 to-slate-800 text-white relative overflow-hidden">
-                  {settings.salesBannerUrl && (
-                    <img
-                      src={settings.salesBannerUrl}
-                      alt={storeDisplayName}
-                      className="absolute inset-0 w-full h-full object-cover opacity-20 pointer-events-none"
-                    />
-                  )}
-                  <div className="relative z-10 max-w-xl">
-                    <p className="text-[11px] sm:text-xs font-bold uppercase tracking-widest text-blue-300 mb-2 sm:mb-3">
-                      {storeLocation ? `Loja Oficial • ${storeLocation}` : 'Vitrine Oficial Online'}
-                    </p>
-                    <h1 className="text-2xl sm:text-3xl lg:text-[40px] font-extrabold tracking-tight leading-[1.12] text-white">
-                      {promoProducts.length > 0
-                        ? `Ofertas selecionadas direto da ${storeDisplayName}`
-                        : `Confira todo o catálogo da ${storeDisplayName}`}
-                    </h1>
-                    <p className="mt-3 text-sm sm:text-base text-slate-300 leading-relaxed max-w-lg">
-                      Escolha seus produtos com preço transparente, adicione à sacola e finalize seu atendimento direto no WhatsApp com a loja.
-                    </p>
+            <div
+              className="relative rounded-2xl sm:rounded-3xl overflow-hidden bg-slate-950 min-h-[340px] sm:min-h-[410px] lg:min-h-[460px] flex items-end lg:items-center shadow-lg border border-slate-900/10"
+              onMouseEnter={() => setIsHeroPaused(true)}
+              onMouseLeave={() => setIsHeroPaused(false)}
+            >
+              {/* Full-bleed Hero Photography */}
+              <img
+                src={currentHero.imageUrl}
+                alt={currentHero.title}
+                referrerPolicy="no-referrer"
+                className="absolute inset-0 w-full h-full object-cover object-center transition-opacity duration-500"
+              />
 
-                    <div className="mt-5 sm:mt-7 flex flex-wrap items-center gap-2.5 sm:gap-3">
+              {/* High-Contrast Scrim */}
+              <div className="absolute inset-0 bg-gradient-to-t from-slate-950/95 via-slate-950/75 to-slate-950/30 lg:bg-gradient-to-r lg:from-slate-950/95 lg:via-slate-950/72 lg:to-slate-950/20" />
+
+              {/* Hero Copy & CTAs */}
+              <div className="relative z-10 w-full p-5 sm:p-8 lg:p-14">
+                <div className="max-w-2xl">
+                  <p className="text-[11px] sm:text-xs font-bold uppercase tracking-widest text-blue-300 mb-2.5">
+                    {currentHero.eyebrow}
+                  </p>
+                  <h1 className="text-2xl sm:text-4xl lg:text-[44px] font-extrabold tracking-tight leading-[1.1] text-white text-balance">
+                    {currentHero.title}
+                  </h1>
+                  <p className="mt-3 sm:mt-4 text-sm sm:text-base text-slate-200 leading-relaxed max-w-xl line-clamp-3">
+                    {currentHero.subtitle}
+                  </p>
+
+                  <div className="mt-5 sm:mt-7 flex flex-wrap items-center gap-2.5 sm:gap-3">
+                    {currentHero.ctaAction === 'whatsapp' && generalWhatsAppHref ? (
+                      <a
+                        href={generalWhatsAppHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="h-11 sm:h-12 px-5 sm:px-6 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition-colors shadow-md whitespace-nowrap"
+                      >
+                        <MessageCircle size={17} />
+                        <span>{currentHero.ctaLabel}</span>
+                      </a>
+                    ) : (
                       <button
                         type="button"
-                        onClick={() => {
-                          if (promoProducts.length > 0) setSelectedCategory('ofertas');
-                          document.getElementById('catalogo-produtos')?.scrollIntoView({ behavior: 'smooth' });
-                        }}
-                        className="h-11 px-5 rounded-xl text-sm font-bold text-white inline-flex items-center gap-2 transition-transform active:scale-[0.98] cursor-pointer shadow-sm"
+                        onClick={() => handleHeroAction(currentHero)}
+                        className="h-11 sm:h-12 px-5 sm:px-6 rounded-xl text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition-transform active:scale-[0.98] cursor-pointer shadow-md whitespace-nowrap"
                         style={{ backgroundColor: brandAccent }}
                       >
-                        <span>{promoProducts.length > 0 ? 'Ver Ofertas em Destaque' : 'Explorar Catálogo'}</span>
+                        <span>{currentHero.ctaLabel}</span>
                         <ChevronRight size={16} />
                       </button>
+                    )}
 
-                      {generalWhatsAppHref ? (
-                        <a
-                          href={generalWhatsAppHref}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="h-11 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold inline-flex items-center gap-2 transition-colors shadow-sm"
-                        >
-                          <MessageCircle size={17} />
-                          <span>Chamar no WhatsApp</span>
-                        </a>
-                      ) : null}
-                    </div>
-                  </div>
-
-                  {/* Trust Pillars */}
-                  <div className="relative z-10 mt-6 sm:mt-8 pt-5 border-t border-white/10 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs text-slate-300">
-                    <div className="flex items-center gap-2">
-                      <MessageCircle size={15} className="text-emerald-400 shrink-0" />
-                      <span className="font-medium">Atendimento direto na loja</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Truck size={15} className="text-blue-300 shrink-0" />
-                      <span className="font-medium">Entrega ou retirada rápida</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <ShieldCheck size={15} className="text-amber-300 shrink-0" />
-                      <span className="font-medium">Estoque atualizado em tempo real</span>
-                    </div>
+                    {currentHero.ctaAction !== 'whatsapp' && generalWhatsAppHref && (
+                      <a
+                        href={generalWhatsAppHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="h-11 sm:h-12 px-4 sm:px-5 rounded-xl bg-white/12 hover:bg-white/20 backdrop-blur-md border border-white/20 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition-colors whitespace-nowrap"
+                      >
+                        <MessageCircle size={16} className="text-emerald-400" />
+                        <span>Chamar no WhatsApp</span>
+                      </a>
+                    )}
                   </div>
                 </div>
+              </div>
 
-                {/* Right Featured Product Spotlight */}
-                {spotlightProduct && (
-                  <div className="lg:col-span-5 p-5 sm:p-7 bg-white flex flex-col justify-between border-t lg:border-t-0 lg:border-l border-slate-200/80">
-                    {(() => {
-                      const sp = getPricingInfo(spotlightProduct);
-                      const spWa = buildProductWhatsAppHref(spotlightProduct);
-                      return (
-                        <>
-                          <div className="flex items-center justify-between gap-2 mb-3">
-                            <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
-                              {sp.isPromo ? 'Oferta em Destaque' : 'Destaque da Loja'}
-                            </span>
-                            {sp.discountPercent > 0 && (
-                              <span className="px-2 py-0.5 rounded-md bg-rose-600 text-white text-[11px] font-extrabold tabular-nums">
-                                -{sp.discountPercent}% OFF
-                              </span>
-                            )}
-                          </div>
+              {/* Carousel Navigation Arrows & Indicators */}
+              {heroSlides.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setActiveHeroIndex(
+                        prev => (prev - 1 + heroSlides.length) % heroSlides.length
+                      )
+                    }
+                    className="hidden sm:flex absolute left-4 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-black/45 hover:bg-black/70 border border-white/20 text-white items-center justify-center backdrop-blur-xs transition-colors cursor-pointer"
+                    aria-label="Slide anterior"
+                  >
+                    <ChevronLeft size={20} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveHeroIndex(prev => (prev + 1) % heroSlides.length)}
+                    className="hidden sm:flex absolute right-4 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-black/45 hover:bg-black/70 border border-white/20 text-white items-center justify-center backdrop-blur-xs transition-colors cursor-pointer"
+                    aria-label="Próximo slide"
+                  >
+                    <ChevronRight size={20} />
+                  </button>
 
-                          <div
-                            onClick={() => openProductModal(spotlightProduct)}
-                            className="flex flex-row lg:flex-col gap-4 items-center lg:items-stretch cursor-pointer group flex-1"
-                          >
-                            <div className="w-28 h-28 sm:w-36 sm:h-36 lg:w-full lg:h-48 rounded-2xl bg-slate-50 border border-slate-100 overflow-hidden flex items-center justify-center shrink-0 p-2">
-                              {spotlightProduct.photo ? (
-                                <img
-                                  src={spotlightProduct.photo}
-                                  alt={spotlightProduct.name}
-                                  className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300"
-                                />
-                              ) : (
-                                <ImageIcon size={36} className="text-slate-300" />
-                              )}
-                            </div>
-
-                            <div className="min-w-0 flex-1 flex flex-col justify-center">
-                              {spotlightProduct.category && (
-                                <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider truncate">
-                                  {spotlightProduct.category}
-                                </span>
-                              )}
-                              <h2 className="text-base sm:text-lg font-extrabold text-slate-900 line-clamp-2 group-hover:text-blue-600 transition-colors mt-0.5">
-                                {spotlightProduct.name}
-                              </h2>
-                              <div className="mt-2 flex items-baseline gap-2 flex-wrap">
-                                <span className="text-xl sm:text-2xl font-extrabold text-slate-950 tabular-nums">
-                                  {formatBRL(sp.currentPrice)}
-                                </span>
-                                {sp.originalPrice && (
-                                  <span className="text-xs sm:text-sm text-slate-400 line-through tabular-nums">
-                                    {formatBRL(sp.originalPrice)}
-                                  </span>
-                                )}
-                              </div>
-                              {sp.savingsAmount > 0 && (
-                                <span className="text-xs font-semibold text-emerald-700 mt-0.5">
-                                  Economia de {formatBRL(sp.savingsAmount)}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-
-                          <div className="mt-4 pt-4 border-t border-slate-100 grid grid-cols-2 gap-2.5">
-                            <button
-                              type="button"
-                              onClick={() => addToCart(spotlightProduct, 1)}
-                              className="h-11 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                            >
-                              <ShoppingBag size={15} />
-                              <span>Adicionar</span>
-                            </button>
-                            {spWa ? (
-                              <a
-                                href={spWa}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="h-11 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
-                              >
-                                <MessageCircle size={15} />
-                                <span>WhatsApp</span>
-                              </a>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => openProductModal(spotlightProduct)}
-                                className="h-11 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-800 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                              >
-                                <span>Ver Detalhes</span>
-                              </button>
-                            )}
-                          </div>
-                        </>
-                      );
-                    })()}
+                  <div className="absolute bottom-3.5 right-4 sm:bottom-5 sm:right-8 z-20 flex items-center gap-1.5">
+                    {heroSlides.map((slide, idx) => (
+                      <button
+                        key={slide.id}
+                        type="button"
+                        onClick={() => setActiveHeroIndex(idx)}
+                        className={`h-2 rounded-full transition-all cursor-pointer ${
+                          activeHeroIndex === idx
+                            ? 'w-7 bg-white'
+                            : 'w-2 bg-white/40 hover:bg-white/70'
+                        }`}
+                        aria-label={`Ir para banner ${idx + 1}`}
+                      />
+                    ))}
                   </div>
-                )}
+                </>
+              )}
+            </div>
+
+            {/* Store Trust Strip Below Hero */}
+            <div className="mt-3 bg-white border border-slate-200/80 rounded-2xl px-4 sm:px-6 py-3 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs text-slate-600">
+              <div className="flex items-center gap-2.5">
+                <MessageCircle size={16} className="text-emerald-600 shrink-0" />
+                <span className="font-semibold text-slate-800">
+                  Atendimento e orçamento direto no WhatsApp
+                </span>
+              </div>
+              <div className="flex items-center gap-2.5">
+                <Truck size={16} className="text-blue-600 shrink-0" />
+                <span className="font-semibold text-slate-800">
+                  Entrega rápida ou retirada presencial
+                </span>
+              </div>
+              <div className="flex items-center gap-2.5">
+                <ShieldCheck size={16} className="text-amber-600 shrink-0" />
+                <span className="font-semibold text-slate-800">
+                  Garantia e transparência na {storeDisplayName}
+                </span>
               </div>
             </div>
           </section>
         )}
 
-        {/* Featured Deals Horizontal Strip when Unfiltered and Multiple Promos Exist */}
+        {/* Services Showcase & Service Heroes Section */}
+        {showServicesSection && filteredServices.length > 0 && (
+          <section
+            id="catalogo-servicos"
+            className="max-w-[1400px] mx-auto px-3 sm:px-6 lg:px-8 pt-7 sm:pt-9"
+          >
+            <div className="flex items-end justify-between gap-3 mb-4 sm:mb-5">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-widest text-blue-600">
+                  Atendimento Profissional
+                </p>
+                <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight mt-0.5">
+                  Serviços Especializados
+                </h2>
+              </div>
+              {selectedCategory !== 'services' && filteredServices.length > 3 && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedCategory('services')}
+                  className="text-xs font-bold text-blue-600 hover:text-blue-700 inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <span>Ver todos os serviços</span>
+                  <ChevronRight size={14} />
+                </button>
+              )}
+            </div>
+
+            {/* Featured Service Hero Split Card (Herói de Serviço) */}
+            {(() => {
+              const primaryHeroService =
+                filteredServices.find(s => s.isHeroFeatured) || filteredServices[0];
+              const otherServices = filteredServices.filter(s => s.id !== primaryHeroService.id);
+              const sp = getServicePricingInfo(primaryHeroService);
+              const heroWaHref = buildServiceWhatsAppHref(primaryHeroService);
+
+              return (
+                <div className="space-y-5">
+                  <div className="bg-white border border-slate-200/90 rounded-2xl sm:rounded-3xl overflow-hidden shadow-xs grid grid-cols-1 lg:grid-cols-12 items-stretch">
+                    <div
+                      onClick={() => openServiceModal(primaryHeroService)}
+                      className="lg:col-span-6 relative min-h-[220px] sm:min-h-[280px] lg:min-h-[320px] bg-slate-900 overflow-hidden cursor-pointer group"
+                    >
+                      <img
+                        src={primaryHeroService.imageUrl || serviceSmartphoneRepairImg}
+                        alt={primaryHeroService.title}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-slate-950/60 via-transparent to-transparent" />
+                      {sp.discountPercent > 0 && (
+                        <span className="absolute top-3.5 left-3.5 px-2.5 py-1 rounded-md bg-rose-600 text-white text-xs font-extrabold tabular-nums shadow-sm">
+                          -{sp.discountPercent}% OFF
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="lg:col-span-6 p-5 sm:p-7 lg:p-9 flex flex-col justify-between">
+                      <div>
+                        <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 flex-wrap">
+                          <span className="text-blue-600 font-bold uppercase tracking-wider">
+                            {primaryHeroService.category || 'Serviço em Destaque'}
+                          </span>
+                          {primaryHeroService.turnaroundTime && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="inline-flex items-center gap-1 text-slate-600">
+                                <Clock size={13} />
+                                {primaryHeroService.turnaroundTime}
+                              </span>
+                            </>
+                          )}
+                        </div>
+
+                        <h3
+                          onClick={() => openServiceModal(primaryHeroService)}
+                          className="mt-2 text-xl sm:text-2xl lg:text-3xl font-extrabold text-slate-900 tracking-tight cursor-pointer hover:text-blue-600 transition-colors"
+                        >
+                          {primaryHeroService.title}
+                        </h3>
+
+                        <p className="mt-3 text-sm text-slate-600 leading-relaxed line-clamp-3">
+                          {primaryHeroService.description ||
+                            'Atendimento técnico especializado com peças de qualidade, garantia da loja e orçamento transparente pelo WhatsApp.'}
+                        </p>
+                      </div>
+
+                      <div className="mt-6 pt-5 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div>
+                          {sp.original && (
+                            <p className="text-xs text-slate-400 line-through tabular-nums">
+                              De {formatBRL(sp.original)}
+                            </p>
+                          )}
+                          <p className="text-2xl font-extrabold text-slate-950 tabular-nums">
+                            {sp.isQuote ? 'Sob consulta' : `${sp.prefix}${formatBRL(sp.current)}`}
+                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-2.5">
+                          <button
+                            type="button"
+                            onClick={() => openServiceModal(primaryHeroService)}
+                            className="h-11 px-4 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-800 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+                          >
+                            Ver Detalhes
+                          </button>
+
+                          {heroWaHref ? (
+                            <a
+                              href={heroWaHref}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="h-11 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-2 transition-colors whitespace-nowrap shadow-xs"
+                            >
+                              <MessageCircle size={16} />
+                              <span>Solicitar no WhatsApp</span>
+                            </a>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={renderWhatsAppMissingNotice}
+                              className="h-11 px-5 rounded-xl bg-slate-100 text-slate-600 text-xs font-bold inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
+                            >
+                              <MessageCircle size={16} />
+                              <span>Solicitar no WhatsApp</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Additional Services Grid */}
+                  {otherServices.length > 0 && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
+                      {otherServices.map((service, idx) => {
+                        const srvPricing = getServicePricingInfo(service);
+                        const srvWa = buildServiceWhatsAppHref(service);
+                        return (
+                          <article
+                            key={service.id}
+                            className="bg-white border border-slate-200/90 hover:border-slate-300 rounded-2xl overflow-hidden flex flex-col hover:shadow-md transition-all group"
+                          >
+                            <div
+                              onClick={() => openServiceModal(service)}
+                              className="aspect-[16/10] bg-slate-900 relative overflow-hidden cursor-pointer"
+                            >
+                              <img
+                                src={
+                                  service.imageUrl ||
+                                  (idx % 2 === 0
+                                    ? serviceMaintenanceImg
+                                    : serviceSmartphoneRepairImg)
+                                }
+                                alt={service.title}
+                                referrerPolicy="no-referrer"
+                                loading="lazy"
+                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                              />
+                              <div className="absolute inset-0 bg-gradient-to-t from-slate-950/50 via-transparent to-transparent" />
+                              {srvPricing.discountPercent > 0 && (
+                                <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-rose-600 text-white text-[11px] font-extrabold tabular-nums">
+                                  -{srvPricing.discountPercent}% OFF
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="p-4 flex-1 flex flex-col">
+                              <div
+                                onClick={() => openServiceModal(service)}
+                                className="cursor-pointer flex-1 flex flex-col"
+                              >
+                                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 truncate">
+                                  <span className="text-blue-600 uppercase tracking-wider font-bold">
+                                    {service.category || 'Serviço'}
+                                  </span>
+                                  {service.turnaroundTime && (
+                                    <>
+                                      <span aria-hidden="true">·</span>
+                                      <span className="truncate">{service.turnaroundTime}</span>
+                                    </>
+                                  )}
+                                </div>
+
+                                <h3 className="mt-1 text-base font-extrabold text-slate-900 line-clamp-2 group-hover:text-blue-600 transition-colors">
+                                  {service.title}
+                                </h3>
+
+                                {service.description && (
+                                  <p className="mt-1.5 text-xs text-slate-500 line-clamp-2 leading-relaxed">
+                                    {service.description}
+                                  </p>
+                                )}
+
+                                <div className="mt-auto pt-3">
+                                  {srvPricing.original && (
+                                    <p className="text-[11px] text-slate-400 line-through tabular-nums">
+                                      De {formatBRL(srvPricing.original)}
+                                    </p>
+                                  )}
+                                  <p className="text-lg font-extrabold text-slate-950 tabular-nums">
+                                    {srvPricing.isQuote
+                                      ? 'Sob consulta'
+                                      : `${srvPricing.prefix}${formatBRL(srvPricing.current)}`}
+                                  </p>
+                                </div>
+                              </div>
+
+                              <div className="mt-3.5 pt-3 border-t border-slate-100 flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => openServiceModal(service)}
+                                  className="h-11 px-3.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-800 text-xs font-bold transition-colors cursor-pointer"
+                                >
+                                  Detalhes
+                                </button>
+                                {srvWa ? (
+                                  <a
+                                    href={srvWa}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="h-11 flex-1 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+                                  >
+                                    <MessageCircle size={15} />
+                                    <span>Chamar no WhatsApp</span>
+                                  </a>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={renderWhatsAppMissingNotice}
+                                    className="h-11 flex-1 px-3 rounded-xl bg-slate-100 text-slate-600 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                                  >
+                                    <MessageCircle size={15} />
+                                    <span>Chamar no WhatsApp</span>
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+          </section>
+        )}
+
+        {/* Featured Deals Strip when Unfiltered and Promos Exist */}
         {selectedCategory === 'all' && !searchQuery.trim() && promoProducts.length > 1 && (
-          <section className="max-w-[1400px] mx-auto px-3 sm:px-6 lg:px-8 pt-6 sm:pt-8">
+          <section className="max-w-[1400px] mx-auto px-3 sm:px-6 lg:px-8 pt-7 sm:pt-9">
             <div className="flex items-center justify-between gap-3 mb-3.5">
               <div>
                 <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight flex items-center gap-2">
@@ -1053,6 +1405,7 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
                         <img
                           src={product.photo}
                           alt={product.name}
+                          referrerPolicy="no-referrer"
                           className="w-full h-full object-contain"
                         />
                       ) : (
@@ -1084,274 +1437,287 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
           </section>
         )}
 
-        {/* Main Catalog Section */}
-        <section
-          id="catalogo-produtos"
-          className="max-w-[1400px] mx-auto px-3 sm:px-6 lg:px-8 py-6 sm:py-8"
-        >
-          {/* Filter / Sort Toolbar */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 mb-5 border-b border-slate-200/80">
-            <div className="flex items-center flex-wrap gap-2">
-              <h2 className="text-lg sm:text-2xl font-extrabold text-slate-900 tracking-tight">
-                {selectedCategory === 'all'
-                  ? 'Catálogo Completo'
-                  : selectedCategory === 'ofertas'
-                    ? 'Ofertas e Promoções'
-                    : selectedCategory === 'videos'
-                      ? 'Produtos com Vídeo'
-                      : selectedCategory}
-              </h2>
-              <span className="text-xs font-semibold text-slate-500 tabular-nums">
-                ({filteredProducts.length} {filteredProducts.length === 1 ? 'produto' : 'produtos'})
-              </span>
-              {(selectedCategory !== 'all' || searchQuery.trim()) && (
+        {/* Main Products Catalog Section */}
+        {showProductsSection && (
+          <section
+            id="catalogo-produtos"
+            className="max-w-[1400px] mx-auto px-3 sm:px-6 lg:px-8 py-7 sm:py-9"
+          >
+            {/* Filter / Sort Toolbar */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 mb-5 border-b border-slate-200/80">
+              <div className="flex items-center flex-wrap gap-2">
+                <h2 className="text-lg sm:text-2xl font-extrabold text-slate-900 tracking-tight">
+                  {selectedCategory === 'all'
+                    ? 'Produtos em Destaque'
+                    : selectedCategory === 'ofertas'
+                      ? 'Ofertas e Promoções'
+                      : selectedCategory === 'videos'
+                        ? 'Produtos com Vídeo'
+                        : selectedCategory}
+                </h2>
+                <span className="text-xs font-semibold text-slate-500 tabular-nums">
+                  ({filteredProducts.length}{' '}
+                  {filteredProducts.length === 1 ? 'produto' : 'produtos'})
+                </span>
+                {(selectedCategory !== 'all' || searchQuery.trim()) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedCategory('all');
+                      setSearchQuery('');
+                    }}
+                    className="ml-1 text-xs font-bold text-blue-600 hover:underline cursor-pointer"
+                  >
+                    Limpar filtros
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 self-start sm:self-auto">
+                <ArrowUpDown size={15} className="text-slate-400 shrink-0" />
+                <label htmlFor="catalog-sort" className="text-xs font-semibold text-slate-500">
+                  Ordenar:
+                </label>
+                <select
+                  id="catalog-sort"
+                  value={sortBy}
+                  onChange={e => setSortBy(e.target.value as SortOption)}
+                  className="h-9 px-3 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 outline-none focus:border-blue-500 cursor-pointer"
+                >
+                  <option value="featured">Destaques da Loja</option>
+                  <option value="discount">Maior Desconto</option>
+                  <option value="price_asc">Menor Preço</option>
+                  <option value="price_desc">Maior Preço</option>
+                  <option value="name_asc">Nome (A–Z)</option>
+                </select>
+              </div>
+            </div>
+
+            {filteredProducts.length === 0 ? (
+              <div className="bg-white border border-slate-200 rounded-3xl p-10 text-center max-w-lg mx-auto my-8">
+                <div className="w-14 h-14 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-4">
+                  <Search size={24} />
+                </div>
+                <h3 className="text-base font-extrabold text-slate-900">
+                  Nenhum produto encontrado
+                </h3>
+                <p className="text-xs sm:text-sm text-slate-500 mt-1.5 mb-5">
+                  Não encontramos produtos correspondentes à sua busca ou filtro atual.
+                </p>
                 <button
                   type="button"
                   onClick={() => {
-                    setSelectedCategory('all');
                     setSearchQuery('');
+                    setSelectedCategory('all');
                   }}
-                  className="ml-1 text-xs font-bold text-blue-600 hover:underline cursor-pointer"
+                  className="h-10 px-5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-colors cursor-pointer"
                 >
-                  Limpar filtros
+                  Ver Todo o Catálogo
                 </button>
-              )}
-            </div>
-
-            <div className="flex items-center gap-2 self-start sm:self-auto">
-              <ArrowUpDown size={15} className="text-slate-400 shrink-0" />
-              <label htmlFor="catalog-sort" className="text-xs font-semibold text-slate-500">
-                Ordenar:
-              </label>
-              <select
-                id="catalog-sort"
-                value={sortBy}
-                onChange={e => setSortBy(e.target.value as SortOption)}
-                className="h-9 px-3 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 outline-none focus:border-blue-500 cursor-pointer"
-              >
-                <option value="featured">Destaques da Loja</option>
-                <option value="discount">Maior Desconto</option>
-                <option value="price_asc">Menor Preço</option>
-                <option value="price_desc">Maior Preço</option>
-                <option value="name_asc">Nome (A–Z)</option>
-              </select>
-            </div>
-          </div>
-
-          {/* Product Grid */}
-          {filteredProducts.length === 0 ? (
-            <div className="bg-white border border-slate-200 rounded-3xl p-10 text-center max-w-lg mx-auto my-8">
-              <div className="w-14 h-14 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-4">
-                <Search size={24} />
               </div>
-              <h3 className="text-base font-extrabold text-slate-900">Nenhum produto encontrado</h3>
-              <p className="text-xs sm:text-sm text-slate-500 mt-1.5 mb-5">
-                Não encontramos itens correspondentes à sua busca ou filtro atual.
-              </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchQuery('');
-                  setSelectedCategory('all');
-                }}
-                className="h-10 px-5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-colors cursor-pointer"
-              >
-                Ver Todos os Produtos
-              </button>
-            </div>
-          ) : (
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
-              {filteredProducts.map(product => {
-                const pricing = getPricingInfo(product);
-                const qtyInCart = getCartQuantityForProduct(product.id);
-                const productWaHref = buildProductWhatsAppHref(product);
-                const extraPhotosCount = product.additionalPhotos?.length || 0;
+            ) : (
+              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
+                {filteredProducts.map(product => {
+                  const pricing = getPricingInfo(product);
+                  const qtyInCart = getCartQuantityForProduct(product.id);
+                  const productWaHref = buildProductWhatsAppHref(product);
+                  const extraPhotosCount = product.additionalPhotos?.length || 0;
 
-                return (
-                  <article
-                    key={product.id}
-                    className="bg-white border border-slate-200/90 hover:border-slate-300 rounded-2xl overflow-hidden flex flex-col hover:shadow-[0_12px_32px_-12px_rgba(15,23,42,0.12)] transition-all group"
-                  >
-                    {/* Product Media Thumbnail */}
-                    <div
-                      onClick={() => openProductModal(product)}
-                      className="relative aspect-[4/3] bg-slate-50 border-b border-slate-100 overflow-hidden cursor-pointer flex items-center justify-center p-2.5 sm:p-4"
+                  return (
+                    <article
+                      key={product.id}
+                      className="bg-white border border-slate-200/90 hover:border-slate-300 rounded-2xl overflow-hidden flex flex-col hover:shadow-[0_12px_32px_-12px_rgba(15,23,42,0.12)] transition-all group"
                     >
-                      {product.photo ? (
-                        <img
-                          src={product.photo}
-                          alt={product.name}
-                          loading="lazy"
-                          className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300"
-                        />
-                      ) : (
-                        <ImageIcon size={36} className="text-slate-300" />
-                      )}
+                      {/* Product Photo */}
+                      <div
+                        onClick={() => openProductModal(product)}
+                        className="relative aspect-[4/3] bg-slate-50 border-b border-slate-100 overflow-hidden cursor-pointer flex items-center justify-center p-2.5 sm:p-4"
+                      >
+                        {product.photo ? (
+                          <img
+                            src={product.photo}
+                            alt={product.name}
+                            referrerPolicy="no-referrer"
+                            loading="lazy"
+                            className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300"
+                          />
+                        ) : (
+                          <ImageIcon size={36} className="text-slate-300" />
+                        )}
 
-                      {/* Single Clean Discount Tag */}
-                      {pricing.discountPercent > 0 ? (
-                        <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-rose-600 text-white text-[11px] font-extrabold shadow-xs tabular-nums">
-                          -{pricing.discountPercent}% OFF
-                        </span>
-                      ) : pricing.isPromo ? (
-                        <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-rose-600 text-white text-[11px] font-extrabold shadow-xs">
-                          Oferta
-                        </span>
-                      ) : null}
+                        {pricing.discountPercent > 0 ? (
+                          <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-rose-600 text-white text-[11px] font-extrabold shadow-xs tabular-nums">
+                            -{pricing.discountPercent}% OFF
+                          </span>
+                        ) : pricing.isPromo ? (
+                          <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-rose-600 text-white text-[11px] font-extrabold shadow-xs">
+                            Oferta
+                          </span>
+                        ) : null}
 
-                      {/* Video / Gallery Indicators */}
-                      <div className="absolute top-2.5 right-2.5 flex items-center gap-1">
                         {product.videoUrl && (
                           <span
-                            className="px-2 py-1 rounded-md bg-slate-900/80 text-white text-[10px] font-bold inline-flex items-center gap-1 backdrop-blur-xs"
+                            className="absolute top-2.5 right-2.5 px-2 py-1 rounded-md bg-slate-900/80 text-white text-[10px] font-bold inline-flex items-center gap-1 backdrop-blur-xs"
                             title="Este produto possui vídeo"
                           >
                             <PlayCircle size={12} />
                             <span className="hidden sm:inline">Vídeo</span>
                           </span>
                         )}
+
+                        {extraPhotosCount > 0 && (
+                          <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-white/90 border border-slate-200 text-slate-600 text-[10px] font-bold tabular-nums">
+                            +{extraPhotosCount} foto{extraPhotosCount > 1 ? 's' : ''}
+                          </span>
+                        )}
                       </div>
 
-                      {extraPhotosCount > 0 && (
-                        <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-white/90 border border-slate-200 text-slate-600 text-[10px] font-bold tabular-nums">
-                          +{extraPhotosCount} foto{extraPhotosCount > 1 ? 's' : ''}
-                        </span>
-                      )}
-                    </div>
+                      {/* Product Info & Pricing */}
+                      <div className="p-3 sm:p-4 flex-1 flex flex-col">
+                        <div
+                          onClick={() => openProductModal(product)}
+                          className="cursor-pointer flex-1 flex flex-col"
+                        >
+                          <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider truncate min-h-[16px]">
+                            {product.category || storeDisplayName}
+                          </span>
 
-                    {/* Product Info & Pricing */}
-                    <div className="p-3 sm:p-4 flex-1 flex flex-col">
-                      <div
-                        onClick={() => openProductModal(product)}
-                        className="cursor-pointer flex-1 flex flex-col"
-                      >
-                        <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider truncate min-h-[16px]">
-                          {product.category || storeDisplayName}
-                        </span>
+                          <h3 className="mt-1 text-[13px] sm:text-[15px] font-bold text-slate-900 line-clamp-2 leading-snug min-h-[2.4rem] group-hover:text-blue-600 transition-colors">
+                            {product.name}
+                          </h3>
 
-                        <h3 className="mt-1 text-[13px] sm:text-[15px] font-bold text-slate-900 line-clamp-2 leading-snug min-h-[2.4rem] group-hover:text-blue-600 transition-colors">
-                          {product.name}
-                        </h3>
+                          <div className="mt-auto pt-3">
+                            {pricing.originalPrice ? (
+                              <p className="text-[11px] sm:text-xs text-slate-400 line-through tabular-nums">
+                                De {formatBRL(pricing.originalPrice)}
+                              </p>
+                            ) : (
+                              <p
+                                className="text-[11px] text-transparent select-none"
+                                aria-hidden="true"
+                              >
+                                .
+                              </p>
+                            )}
 
-                        <div className="mt-auto pt-3">
-                          {pricing.originalPrice ? (
-                            <p className="text-[11px] sm:text-xs text-slate-400 line-through tabular-nums">
-                              De {formatBRL(pricing.originalPrice)}
+                            <div className="flex items-baseline gap-1.5 flex-wrap">
+                              <span className="text-base sm:text-xl font-extrabold text-slate-950 tabular-nums">
+                                {formatBRL(pricing.currentPrice)}
+                              </span>
+                            </div>
+
+                            <p className="mt-1 text-[11px] font-medium text-slate-500 tabular-nums">
+                              {pricing.savingsAmount > 0 ? (
+                                <span className="text-emerald-700 font-semibold">
+                                  Economize {formatBRL(pricing.savingsAmount)}
+                                </span>
+                              ) : product.quantity <= 5 ? (
+                                <span className="text-amber-700 font-semibold">
+                                  Restam {product.quantity} un.
+                                </span>
+                              ) : (
+                                <span>Em estoque ({product.quantity} un.)</span>
+                              )}
                             </p>
+                          </div>
+                        </div>
+
+                        <div className="mt-3.5 pt-3 border-t border-slate-100 flex flex-col sm:flex-row gap-2">
+                          {qtyInCart > 0 ? (
+                            <div className="h-11 sm:flex-1 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-between px-1.5">
+                              <button
+                                type="button"
+                                onClick={() => updateCartQty(product.id, -1)}
+                                className="w-8 h-8 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 flex items-center justify-center cursor-pointer"
+                                aria-label="Diminuir quantidade"
+                              >
+                                <Minus size={14} />
+                              </button>
+                              <span className="text-xs font-extrabold text-slate-900 tabular-nums px-1">
+                                {qtyInCart}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => updateCartQty(product.id, 1)}
+                                disabled={qtyInCart >= product.quantity}
+                                className="w-8 h-8 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white flex items-center justify-center cursor-pointer"
+                                aria-label="Aumentar quantidade"
+                              >
+                                <Plus size={14} />
+                              </button>
+                            </div>
                           ) : (
-                            <p className="text-[11px] text-transparent select-none" aria-hidden="true">
-                              .
-                            </p>
+                            <button
+                              type="button"
+                              onClick={() => addToCart(product, 1)}
+                              className="h-11 sm:flex-1 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 active:scale-[0.98] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
+                            >
+                              <ShoppingBag size={14} />
+                              <span>Adicionar</span>
+                            </button>
                           )}
 
-                          <div className="flex items-baseline gap-1.5 flex-wrap">
-                            <span className="text-base sm:text-xl font-extrabold text-slate-950 tabular-nums">
-                              {formatBRL(pricing.currentPrice)}
-                            </span>
-                          </div>
-
-                          <p className="mt-1 text-[11px] font-medium text-slate-500 tabular-nums">
-                            {pricing.savingsAmount > 0 ? (
-                              <span className="text-emerald-700 font-semibold">
-                                Economize {formatBRL(pricing.savingsAmount)}
-                              </span>
-                            ) : product.quantity <= 5 ? (
-                              <span className="text-amber-700 font-semibold">
-                                Restam {product.quantity} un.
-                              </span>
-                            ) : (
-                              <span>Em estoque ({product.quantity} un.)</span>
-                            )}
-                          </p>
+                          {productWaHref ? (
+                            <a
+                              href={productWaHref}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="h-11 sm:px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all whitespace-nowrap"
+                              title={`Comprar ${product.name} pelo WhatsApp`}
+                            >
+                              <MessageCircle size={15} />
+                              <span>WhatsApp</span>
+                            </a>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={renderWhatsAppMissingNotice}
+                              className="h-11 sm:px-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+                            >
+                              <MessageCircle size={15} />
+                              <span>WhatsApp</span>
+                            </button>
+                          )}
                         </div>
                       </div>
-
-                      {/* Card Actions (Touch-Friendly >= 44px on Mobile & Desktop) */}
-                      <div className="mt-3.5 pt-3 border-t border-slate-100 flex flex-col sm:flex-row gap-2">
-                        {qtyInCart > 0 ? (
-                          <div className="h-11 sm:flex-1 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-between px-1.5">
-                            <button
-                              type="button"
-                              onClick={() => updateCartQty(product.id, -1)}
-                              className="w-8 h-8 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 flex items-center justify-center cursor-pointer"
-                              aria-label="Diminuir quantidade"
-                            >
-                              <Minus size={14} />
-                            </button>
-                            <span className="text-xs font-extrabold text-slate-900 tabular-nums px-1">
-                              {qtyInCart}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => updateCartQty(product.id, 1)}
-                              disabled={qtyInCart >= product.quantity}
-                              className="w-8 h-8 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white flex items-center justify-center cursor-pointer"
-                              aria-label="Aumentar quantidade"
-                            >
-                              <Plus size={14} />
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => addToCart(product, 1)}
-                            className="h-11 sm:flex-1 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 active:scale-[0.98] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
-                          >
-                            <ShoppingBag size={14} />
-                            <span>Adicionar</span>
-                          </button>
-                        )}
-
-                        {productWaHref ? (
-                          <a
-                            href={productWaHref}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="h-11 sm:px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all whitespace-nowrap"
-                            title={`Comprar ${product.name} pelo WhatsApp`}
-                          >
-                            <MessageCircle size={15} />
-                            <span>WhatsApp</span>
-                          </a>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={renderWhatsAppMissingNotice}
-                            className="h-11 sm:px-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
-                          >
-                            <MessageCircle size={15} />
-                            <span>WhatsApp</span>
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          )}
-        </section>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
       </main>
 
       {/* Store Footer */}
-      <footer className={`bg-white border-t border-slate-200 mt-8 ${cartTotals.totalItems > 0 ? 'pb-24 md:pb-10' : 'pb-10'} pt-10`}>
+      <footer
+        className={`bg-white border-t border-slate-200 mt-8 ${
+          cartTotals.totalItems > 0 ? 'pb-24 md:pb-10' : 'pb-10'
+        } pt-10`}
+      >
         <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8">
           <div className="grid grid-cols-1 md:grid-cols-12 gap-8 items-start">
             <div className="md:col-span-5 flex items-start gap-3.5">
               <div className="w-12 h-12 rounded-2xl bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center">
                 {settings.logoUrl ? (
-                  <img src={settings.logoUrl} alt={storeDisplayName} className="w-full h-full object-cover" />
+                  <img
+                    src={settings.logoUrl}
+                    alt={storeDisplayName}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
                 ) : (
                   <ShoppingBag size={22} style={{ color: brandAccent }} />
                 )}
               </div>
               <div>
                 <h3 className="text-base font-extrabold text-slate-900">{storeDisplayName}</h3>
-                {settings.storeCorporateName && settings.storeCorporateName !== storeDisplayName && (
-                  <p className="text-xs text-slate-500 mt-0.5">{settings.storeCorporateName}</p>
-                )}
+                {settings.storeCorporateName &&
+                  settings.storeCorporateName !== storeDisplayName && (
+                    <p className="text-xs text-slate-500 mt-0.5">{settings.storeCorporateName}</p>
+                  )}
                 <p className="text-xs text-slate-500 mt-2 leading-relaxed max-w-sm">
-                  Catálogo digital com preços atualizados. Faça seu pedido direto pela sacola ou tire dúvidas em segundos pelo WhatsApp.
+                  Vitrine oficial de produtos e serviços. Faça seu pedido direto pela sacola ou solicite orçamento pelo WhatsApp.
                 </p>
               </div>
             </div>
@@ -1388,28 +1754,20 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
                   <span>Atendimento via WhatsApp</span>
                 </a>
               )}
-              {!isStandalone && (
-                <button
-                  type="button"
-                  onClick={handleInstallClick}
-                  className="h-11 px-4 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
-                >
-                  <Download size={15} />
-                  <span>Instalar App da Loja</span>
-                </button>
-              )}
             </div>
           </div>
 
           <div className="mt-8 pt-6 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-slate-400">
-            <span>© {new Date().getFullYear()} {storeDisplayName}. Todos os direitos reservados.</span>
+            <span>
+              © {new Date().getFullYear()} {storeDisplayName}. Todos os direitos reservados.
+            </span>
             <span>Preços e disponibilidade sujeitos a alteração de estoque.</span>
           </div>
         </div>
       </footer>
 
       {/* Mobile Floating Sacola Bar */}
-      {cartTotals.totalItems > 0 && !selectedProduct && !isCartOpen && (
+      {cartTotals.totalItems > 0 && !selectedProduct && !selectedService && !isCartOpen && (
         <div className="md:hidden fixed bottom-3 left-3 right-3 z-30">
           <button
             type="button"
@@ -1438,7 +1796,161 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
         </div>
       )}
 
-      {/* Product Detail Modal (PC Split / Mobile Sheet) */}
+      {/* Service Detail Modal */}
+      {selectedService && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-end md:items-center justify-center p-0 md:p-6"
+          onClick={() => setSelectedService(null)}
+        >
+          <div
+            className="bg-white w-full md:max-w-4xl h-[90dvh] md:h-auto md:max-h-[90vh] rounded-t-3xl md:rounded-3xl shadow-2xl overflow-hidden flex flex-col"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="px-4 sm:px-6 h-14 border-b border-slate-100 flex items-center justify-between gap-3 shrink-0 bg-white">
+              <span className="text-xs font-bold text-blue-600 uppercase tracking-wider truncate">
+                {selectedService.category || 'Serviço Especializado'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setSelectedService(null)}
+                className="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center cursor-pointer"
+                aria-label="Fechar serviço"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
+                <div className="md:col-span-7 space-y-3">
+                  <div className="relative aspect-[16/10] w-full bg-slate-900 rounded-2xl overflow-hidden border border-slate-200">
+                    <img
+                      src={
+                        selectedServicePhotos[activeServiceMediaIndex] ||
+                        serviceSmartphoneRepairImg
+                      }
+                      alt={selectedService.title}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  {selectedServicePhotos.length > 1 && (
+                    <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                      {selectedServicePhotos.map((src, idx) => (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => setActiveServiceMediaIndex(idx)}
+                          className={`w-20 h-14 rounded-xl border-2 overflow-hidden shrink-0 cursor-pointer ${
+                            activeServiceMediaIndex === idx
+                              ? 'border-blue-600'
+                              : 'border-slate-200 opacity-70 hover:opacity-100'
+                          }`}
+                        >
+                          <img src={src} alt="" className="w-full h-full object-cover" />
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="md:col-span-5 flex flex-col">
+                  {(() => {
+                    const sp = getServicePricingInfo(selectedService);
+                    const waHref = buildServiceWhatsAppHref(selectedService);
+                    return (
+                      <>
+                        {selectedService.turnaroundTime && (
+                          <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700 bg-blue-50 px-3 py-1 rounded-md self-start">
+                            <Clock size={13} />
+                            <span>{selectedService.turnaroundTime}</span>
+                          </div>
+                        )}
+                        <h2 className="mt-3 text-xl sm:text-2xl font-extrabold text-slate-900 leading-tight">
+                          {selectedService.title}
+                        </h2>
+
+                        <div className="mt-4 p-4 rounded-2xl bg-slate-50 border border-slate-200/80">
+                          {sp.original && (
+                            <p className="text-xs text-slate-400 line-through tabular-nums">
+                              De {formatBRL(sp.original)}
+                            </p>
+                          )}
+                          <p className="text-2xl font-extrabold text-slate-950 tabular-nums">
+                            {sp.isQuote ? 'Orçamento Sob Consulta' : `${sp.prefix}${formatBRL(sp.current)}`}
+                          </p>
+                        </div>
+
+                        <div className="hidden md:block mt-5">
+                          {waHref ? (
+                            <a
+                              href={waHref}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="h-12 w-full rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors"
+                            >
+                              <MessageCircle size={18} />
+                              <span>Solicitar Orçamento no WhatsApp</span>
+                              <ExternalLink size={14} />
+                            </a>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={renderWhatsAppMissingNotice}
+                              className="h-12 w-full rounded-xl bg-slate-100 text-slate-600 text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
+                            >
+                              <MessageCircle size={18} />
+                              <span>Solicitar Orçamento no WhatsApp</span>
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="mt-5 pt-5 border-t border-slate-100">
+                          <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-500 mb-2">
+                            Detalhes do Serviço
+                          </h3>
+                          <p className="text-sm text-slate-700 leading-relaxed whitespace-pre-line">
+                            {selectedService.description ||
+                              'Atendimento técnico realizado pela equipe da loja com transparência, avaliação rápida e garantia.'}
+                          </p>
+                        </div>
+                      </>
+                    );
+                  })()}
+                </div>
+              </div>
+            </div>
+
+            <div className="md:hidden p-3.5 bg-white border-t border-slate-200 shrink-0">
+              {(() => {
+                const waHref = buildServiceWhatsAppHref(selectedService);
+                return waHref ? (
+                  <a
+                    href={waHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="h-12 w-full rounded-xl bg-emerald-600 text-white text-xs font-bold inline-flex items-center justify-center gap-2"
+                  >
+                    <MessageCircle size={17} />
+                    <span>Solicitar Orçamento no WhatsApp</span>
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={renderWhatsAppMissingNotice}
+                    className="h-12 w-full rounded-xl bg-slate-100 text-slate-600 text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <MessageCircle size={17} />
+                    <span>Solicitar Orçamento no WhatsApp</span>
+                  </button>
+                );
+              })()}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Product Detail Modal */}
       {selectedProduct && (
         <div
           className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-end md:items-center justify-center p-0 md:p-6"
@@ -1448,7 +1960,6 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
             className="bg-white w-full md:max-w-4xl h-[92dvh] md:h-auto md:max-h-[90vh] rounded-t-3xl md:rounded-3xl shadow-2xl overflow-hidden flex flex-col"
             onClick={e => e.stopPropagation()}
           >
-            {/* Modal Top Bar */}
             <div className="px-4 sm:px-6 h-14 border-b border-slate-100 flex items-center justify-between gap-3 shrink-0 bg-white">
               <div className="min-w-0 flex items-center gap-2">
                 <span className="text-xs font-bold text-slate-500 truncate">
@@ -1475,10 +1986,8 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
               </div>
             </div>
 
-            {/* Modal Scrollable Content */}
             <div className="flex-1 overflow-y-auto p-4 sm:p-6">
               <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
-                {/* Left Gallery / Video */}
                 <div className="md:col-span-7 space-y-3">
                   {selectedProduct.videoUrl && (
                     <div className="inline-flex bg-slate-100 p-1 rounded-xl gap-1">
@@ -1523,8 +2032,11 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
                       <div className="relative aspect-[4/3] w-full bg-slate-50 rounded-2xl border border-slate-200/80 overflow-hidden flex items-center justify-center p-4">
                         {selectedProductPhotos.length > 0 ? (
                           <img
-                            src={selectedProductPhotos[activeMediaIndex] || selectedProductPhotos[0]}
+                            src={
+                              selectedProductPhotos[activeMediaIndex] || selectedProductPhotos[0]
+                            }
                             alt={selectedProduct.name}
+                            referrerPolicy="no-referrer"
                             className="w-full h-full object-contain"
                           />
                         ) : (
@@ -1583,7 +2095,6 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
                   )}
                 </div>
 
-                {/* Right Purchase Module */}
                 <div className="md:col-span-5 flex flex-col">
                   {(() => {
                     const pricing = getPricingInfo(selectedProduct);
@@ -1621,7 +2132,6 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
                           )}
                         </div>
 
-                        {/* Quantity Picker */}
                         <div className="mt-4 flex items-center justify-between gap-4">
                           <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">
                             Quantidade
@@ -1652,7 +2162,6 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
                           </div>
                         </div>
 
-                        {/* Desktop Action Stack */}
                         <div className="hidden md:flex flex-col gap-2.5 mt-5">
                           <button
                             type="button"
@@ -1664,7 +2173,9 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
                             className="h-12 w-full rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                           >
                             <ShoppingBag size={17} />
-                            <span>Adicionar à Sacola • {formatBRL(pricing.currentPrice * modalQty)}</span>
+                            <span>
+                              Adicionar à Sacola • {formatBRL(pricing.currentPrice * modalQty)}
+                            </span>
                           </button>
 
                           {waHref ? (
@@ -1690,7 +2201,6 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
                           )}
                         </div>
 
-                        {/* Product Description */}
                         <div className="mt-5 pt-5 border-t border-slate-100">
                           <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-500 mb-2">
                             Descrição do Produto
@@ -1712,7 +2222,6 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
               </div>
             </div>
 
-            {/* Mobile Sticky Buy Bar inside Modal */}
             <div className="md:hidden p-3.5 bg-white border-t border-slate-200 grid grid-cols-2 gap-2.5 shrink-0">
               <button
                 type="button"
@@ -1813,6 +2322,7 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
                             <img
                               src={product.photo}
                               alt={product.name}
+                              referrerPolicy="no-referrer"
                               className="w-full h-full object-contain"
                             />
                           ) : (
@@ -1874,7 +2384,6 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
                     );
                   })}
 
-                  {/* Quick Checkout Preferences */}
                   <div className="pt-3 border-t border-slate-200 space-y-3">
                     <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
                       Dados para o Pedido
@@ -1923,7 +2432,6 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
                   </div>
                 </div>
 
-                {/* Drawer Footer Totals + WhatsApp Send */}
                 <div className="p-5 border-t border-slate-200 bg-white space-y-3 shrink-0">
                   {cartTotals.totalSavings > 0 && (
                     <div className="flex items-center justify-between text-xs font-bold text-emerald-700">
@@ -1965,24 +2473,13 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
         </div>
       )}
 
-      {/* In-Page Feedback Toast */}
+      {/* In-Page Toast */}
       {toastMessage && (
         <div className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold shadow-xl flex items-center gap-2 border border-slate-700 max-w-[90vw]">
           <Check size={15} className="text-emerald-400 shrink-0" />
           <span className="truncate">{toastMessage}</span>
         </div>
       )}
-
-      {/* Modal Interativo de Instalação do App */}
-      <InstallAppModal
-        isOpen={isInstallModalOpen}
-        onClose={() => setIsInstallModalOpen(false)}
-        deferredPrompt={pwaPrompt || (typeof window !== 'undefined' ? (window as any).deferredPrompt : null)}
-        onInstallSuccess={() => {
-          setIsInstallModalOpen(false);
-          setIsStandalone(true);
-        }}
-      />
     </div>
   );
 };

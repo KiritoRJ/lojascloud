@@ -543,6 +543,34 @@ export interface AppSettings {
   businessCard?: BusinessCardSettings;
   businessSegment?: BusinessSegment;
   collaboratorTabs?: Record<string, CollaboratorTabsMap>;
+  catalogHeroes?: CatalogHeroBanner[];
+  catalogServices?: CatalogService[];
+}
+
+export interface CatalogHeroBanner {
+  id: string;
+  eyebrow?: string;
+  title: string;
+  subtitle?: string;
+  ctaLabel?: string;
+  ctaAction?: 'offers' | 'services' | 'products' | 'whatsapp';
+  imageUrl: string | null;
+  isActive: boolean;
+}
+
+export interface CatalogService {
+  id: string;
+  title: string;
+  category?: string;
+  description?: string;
+  price?: number;
+  promotionalPrice?: number;
+  priceDisplayMode?: 'fixed' | 'starting_at' | 'quote';
+  turnaroundTime?: string;
+  imageUrl: string | null;
+  additionalImages?: string[];
+  isHeroFeatured?: boolean;
+  isActive: boolean;
 }
 
 export type BusinessSegment = 

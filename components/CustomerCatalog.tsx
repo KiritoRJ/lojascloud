@@ -21,14 +21,14 @@ import {
   Truck,
   ArrowUpDown,
   Package,
-  Percent,
   ExternalLink,
   Wrench,
-  Clock,
-  Sparkles
+  Clock
 } from 'lucide-react';
+import { motion, AnimatePresence, type PanInfo } from 'motion/react';
 import { Product, AppSettings, CatalogService } from '../types';
 import { OnlineDB } from '../utils/api';
+import { resolveCatalogServices } from '../utils/defaultCatalogServices';
 
 import heroRetailImg from '../src/assets/images/hero_retail_showcase_1797423887948.jpg';
 import heroTechServicesImg from '../src/assets/images/hero_tech_services_1797423887470.jpg';
@@ -135,10 +135,13 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
   const [loading, setLoading] = useState(true);
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [sortBy, setSortBy] = useState<SortOption>('featured');
   const [activeHeroIndex, setActiveHeroIndex] = useState(0);
+  const [heroDirection, setHeroDirection] = useState<1 | -1>(1);
   const [isHeroPaused, setIsHeroPaused] = useState(false);
+  const [isDraggingHero, setIsDraggingHero] = useState(false);
 
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [activeMediaIndex, setActiveMediaIndex] = useState(0);
@@ -283,13 +286,9 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
   }, [products]);
 
   const activeServices = useMemo(() => {
-    return (settings?.catalogServices || []).filter(s => s.isActive !== false);
+    const list = resolveCatalogServices(settings?.catalogServices).filter(s => s.isActive !== false);
+    return [...list].sort((a, b) => Number(Boolean(b.isHeroFeatured)) - Number(Boolean(a.isHeroFeatured)));
   }, [settings?.catalogServices]);
-
-  const heroFeaturedServices = useMemo(() => {
-    const marked = activeServices.filter(s => s.isHeroFeatured);
-    return marked.length > 0 ? marked : activeServices.slice(0, 1);
-  }, [activeServices]);
 
   const categories = useMemo(() => {
     const map = new Map<string, number>();
@@ -319,27 +318,12 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
     `Olá! Estou vendo o catálogo online da *${storeDisplayName}* e gostaria de tirar uma dúvida.`
   );
 
-  // Build Hero Slides from merchant custom banners + hero-featured services + flagship defaults
+  // Build unified top Hero Carousel cycling automatically through ALL services (plus any custom banners)
   const heroSlides = useMemo<ResolvedHeroSlide[]>(() => {
     const slides: ResolvedHeroSlide[] = [];
     const customHeroes = (settings?.catalogHeroes || []).filter(h => h.isActive !== false);
 
-    customHeroes.forEach((h, idx) => {
-      slides.push({
-        id: h.id,
-        eyebrow: h.eyebrow || 'Campanha Oficial',
-        title: h.title,
-        subtitle:
-          h.subtitle ||
-          `Confira condições exclusivas e atendimento imediato na ${storeDisplayName}.`,
-        ctaLabel: h.ctaLabel || 'Ver Agora',
-        ctaAction: h.ctaAction || 'offers',
-        imageUrl: h.imageUrl || (idx % 2 === 0 ? heroRetailImg : heroFlashDealsImg)
-      });
-    });
-
-    // If merchant marked Hero Services with custom images, surface top Hero Service in carousel too
-    heroFeaturedServices.slice(0, 2).forEach((srv, idx) => {
+    activeServices.forEach((srv, idx) => {
       const sp = getServicePricingInfo(srv);
       slides.push({
         id: `srv-hero-${srv.id}`,
@@ -357,9 +341,22 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
       });
     });
 
-    // Fallback Flagship Slides when merchant hasn't uploaded custom banners yet
-    if (customHeroes.length === 0) {
-      slides.unshift({
+    customHeroes.forEach((h, idx) => {
+      slides.push({
+        id: h.id,
+        eyebrow: h.eyebrow || 'Campanha Oficial',
+        title: h.title,
+        subtitle:
+          h.subtitle ||
+          `Confira condições exclusivas e atendimento imediato na ${storeDisplayName}.`,
+        ctaLabel: h.ctaLabel || 'Ver Agora',
+        ctaAction: h.ctaAction || 'offers',
+        imageUrl: h.imageUrl || (idx % 2 === 0 ? heroRetailImg : heroFlashDealsImg)
+      });
+    });
+
+    if (slides.length === 0) {
+      slides.push({
         id: 'default-retail-hero',
         eyebrow: storeLocation ? `Vitrine Oficial · ${storeLocation}` : 'Vitrine Oficial Online',
         title:
@@ -367,37 +364,21 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
             ? `Ofertas imperdíveis com até ${promoProducts[0] ? getPricingInfo(promoProducts[0]).discountPercent || 20 : 20}% OFF na ${storeDisplayName}`
             : `Lançamentos e destaques exclusivos na ${storeDisplayName}`,
         subtitle:
-          products.length > 0
-            ? 'Produtos selecionados com estoque em tempo real, entrega rápida ou retirada e atendimento direto no WhatsApp.'
-            : 'Solicite seu atendimento especializado e consulte disponibilidade em segundos pelo WhatsApp.',
+          'Produtos selecionados com estoque em tempo real, entrega rápida ou retirada e atendimento direto no WhatsApp.',
         ctaLabel: promoProducts.length > 0 ? 'Ver Ofertas em Destaque' : 'Explorar Produtos',
         ctaAction: promoProducts.length > 0 ? 'offers' : 'products',
         imageUrl: settings?.salesBannerUrl || heroRetailImg
       });
-
-      if (heroFeaturedServices.length === 0) {
-        slides.push({
-          id: 'default-deals-hero',
-          eyebrow: 'Atendimento Especializado',
-          title: 'Compra segura e suporte direto com nossa equipe no WhatsApp',
-          subtitle:
-            'Tire dúvidas técnicas, confirme disponibilidade na hora e receba seu pedido com agilidade.',
-          ctaLabel: 'Chamar no WhatsApp',
-          ctaAction: 'whatsapp',
-          imageUrl: heroFlashDealsImg
-        });
-      }
     }
 
     return slides;
   }, [
+    activeServices,
     settings?.catalogHeroes,
     settings?.salesBannerUrl,
-    heroFeaturedServices,
     storeLocation,
     promoProducts,
-    storeDisplayName,
-    products.length
+    storeDisplayName
   ]);
 
   useEffect(() => {
@@ -406,19 +387,47 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
     }
   }, [heroSlides.length, activeHeroIndex]);
 
-  useEffect(() => {
-    if (heroSlides.length <= 1 || isHeroPaused) return;
-    const prefersReducedMotion =
-      typeof window !== 'undefined' &&
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (prefersReducedMotion) return;
+  const goToHeroIndex = (targetIdx: number, explicitDir?: 1 | -1) => {
+    if (heroSlides.length <= 1) return;
+    const normalized = ((targetIdx % heroSlides.length) + heroSlides.length) % heroSlides.length;
+    if (normalized === activeHeroIndex) return;
+    const inferredDir: 1 | -1 =
+      explicitDir ?? (normalized > activeHeroIndex ? 1 : -1);
+    setHeroDirection(inferredDir);
+    setActiveHeroIndex(normalized);
+  };
 
+  const goToNextHero = () => {
+    if (heroSlides.length <= 1) return;
+    setHeroDirection(1);
+    setActiveHeroIndex(prev => (prev + 1) % heroSlides.length);
+  };
+
+  const goToPrevHero = () => {
+    if (heroSlides.length <= 1) return;
+    setHeroDirection(-1);
+    setActiveHeroIndex(prev => (prev - 1 + heroSlides.length) % heroSlides.length);
+  };
+
+  const handleHeroDragEnd = (_: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
+    setIsDraggingHero(false);
+    if (heroSlides.length <= 1) return;
+    if (info.offset.x < -48 || info.velocity.x < -320) {
+      goToNextHero();
+    } else if (info.offset.x > 48 || info.velocity.x > 320) {
+      goToPrevHero();
+    }
+  };
+
+  useEffect(() => {
+    if (heroSlides.length <= 1 || isHeroPaused || isDraggingHero) return;
     const timer = setInterval(() => {
+      setHeroDirection(1);
       setActiveHeroIndex(prev => (prev + 1) % heroSlides.length);
-    }, 6500);
+    }, 5500);
 
     return () => clearInterval(timer);
-  }, [heroSlides.length, isHeroPaused]);
+  }, [heroSlides.length, isHeroPaused, isDraggingHero]);
 
   const filteredServices = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
@@ -740,21 +749,18 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
 
   const cartWhatsAppHref = buildCartWhatsAppHref();
   const currentHero = heroSlides[activeHeroIndex] || heroSlides[0];
-  const showServicesSection =
-    activeServices.length > 0 &&
-    (selectedCategory === 'all' || selectedCategory === 'services');
-  const showProductsSection =
-    products.length > 0 && selectedCategory !== 'services';
+  const showServicesDirectory = activeServices.length > 0 && selectedCategory === 'services';
+  const showProductsSection = products.length > 0 && selectedCategory !== 'services';
 
   return (
     <div
       className="min-h-screen bg-[#F8FAFC] text-slate-900 flex flex-col selection:bg-blue-100 selection:text-blue-900"
       style={{ fontFamily: "'Plus Jakarta Sans', 'DM Sans', sans-serif" }}
     >
-      {/* Sticky Storefront Header */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80 shadow-[0_1px_12px_-4px_rgba(15,23,42,0.06)]">
-        <div className="max-w-[1400px] mx-auto px-3 sm:px-6 lg:px-8">
-          <div className="h-14 md:h-[72px] flex items-center justify-between gap-3 md:gap-6">
+      {/* Slim Sticky Storefront Header */}
+      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/75">
+        <div className="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8">
+          <div className="h-14 md:h-16 flex items-center justify-between gap-3 md:gap-8">
             {/* Brand Zone */}
             <button
               type="button"
@@ -763,9 +769,9 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
                 setSearchQuery('');
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
-              className="flex items-center gap-2.5 sm:gap-3 min-w-0 text-left cursor-pointer group"
+              className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer group shrink-0"
             >
-              <div className="w-9 h-9 md:w-11 md:h-11 rounded-xl bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center">
+              <div className="w-8 h-8 md:w-9 md:h-9 rounded-xl bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center">
                 {settings.logoUrl ? (
                   <img
                     src={settings.logoUrl}
@@ -774,61 +780,70 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
                     className="w-full h-full object-cover"
                   />
                 ) : (
-                  <ShoppingBag size={20} style={{ color: brandAccent }} />
+                  <ShoppingBag size={18} style={{ color: brandAccent }} />
                 )}
               </div>
-              <span className="font-extrabold text-sm md:text-lg text-slate-900 tracking-tight truncate group-hover:text-blue-600 transition-colors whitespace-nowrap">
+              <span className="font-extrabold text-sm md:text-base text-slate-900 tracking-tight truncate max-w-[160px] sm:max-w-[240px] group-hover:text-blue-600 transition-colors whitespace-nowrap">
                 {storeDisplayName}
               </span>
             </button>
 
-            {/* Desktop Wide Search */}
-            <div className="hidden md:flex flex-1 max-w-xl">
+            {/* Desktop Search */}
+            <div className="hidden md:flex flex-1 max-w-lg">
               <div className="relative w-full">
                 <Search
-                  size={18}
+                  size={16}
                   className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
                 />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={e => setSearchQuery(e.target.value)}
-                  placeholder="Buscar produtos, serviços, marcas ou códigos..."
-                  className="w-full h-11 pl-10 pr-10 bg-slate-100/90 hover:bg-slate-100 focus:bg-white border border-slate-200 focus:border-blue-500 rounded-xl text-sm text-slate-900 placeholder:text-slate-400 outline-none transition-all"
+                  placeholder="Buscar produtos, peças ou serviços..."
+                  className="w-full h-10 pl-9 pr-9 bg-slate-100/90 hover:bg-slate-100 focus:bg-white border border-slate-200/80 focus:border-blue-500 rounded-xl text-sm text-slate-900 placeholder:text-slate-400 outline-none transition-all"
                 />
                 {searchQuery && (
                   <button
                     type="button"
                     onClick={() => setSearchQuery('')}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
                     aria-label="Limpar busca"
                   >
-                    <X size={15} />
+                    <X size={14} />
                   </button>
                 )}
               </div>
             </div>
 
             {/* Right Actions */}
-            <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setIsMobileSearchOpen(prev => !prev)}
+                className="md:hidden inline-flex items-center justify-center w-9 h-9 rounded-xl border border-slate-200 bg-white text-slate-700 cursor-pointer"
+                aria-label="Buscar"
+              >
+                {isMobileSearchOpen ? <X size={16} /> : <Search size={16} />}
+              </button>
+
               {generalWhatsAppHref ? (
                 <a
                   href={generalWhatsAppHref}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center justify-center gap-1.5 h-9 md:h-10 px-2.5 sm:px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors whitespace-nowrap shrink-0 shadow-xs"
+                  className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 sm:px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors whitespace-nowrap shrink-0"
                   title="Chamar loja no WhatsApp"
                 >
-                  <MessageCircle size={16} />
+                  <MessageCircle size={15} />
                   <span className="hidden sm:inline">WhatsApp</span>
                 </a>
               ) : (
                 <button
                   type="button"
                   onClick={renderWhatsAppMissingNotice}
-                  className="inline-flex items-center justify-center gap-1.5 h-9 md:h-10 px-2.5 sm:px-3.5 rounded-xl bg-slate-100 text-slate-600 hover:bg-slate-200 text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 sm:px-3.5 rounded-xl bg-slate-100 text-slate-600 hover:bg-slate-200 text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  <MessageCircle size={16} />
+                  <MessageCircle size={15} />
                   <span className="hidden sm:inline">WhatsApp</span>
                 </button>
               )}
@@ -836,22 +851,22 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
               <button
                 type="button"
                 onClick={() => handleShare()}
-                className="inline-flex items-center justify-center w-9 h-9 md:w-10 md:h-10 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition-colors shrink-0 cursor-pointer"
+                className="inline-flex items-center justify-center w-9 h-9 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition-colors shrink-0 cursor-pointer"
                 title="Compartilhar catálogo"
                 aria-label="Compartilhar catálogo"
               >
-                <Share2 size={16} />
+                <Share2 size={15} />
               </button>
 
               <button
                 type="button"
                 onClick={() => setIsCartOpen(true)}
-                className="relative inline-flex items-center gap-2 h-9 md:h-10 px-3 sm:px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
+                className="relative inline-flex items-center gap-2 h-9 px-3 sm:px-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <ShoppingBag size={16} />
+                <ShoppingBag size={15} />
                 <span className="hidden sm:inline">Sacola</span>
                 <span
-                  className="min-w-[20px] h-5 px-1.5 rounded-md text-[11px] font-extrabold flex items-center justify-center tabular-nums"
+                  className="min-w-[18px] h-[18px] px-1 rounded-md text-[11px] font-extrabold flex items-center justify-center tabular-nums"
                   style={{
                     backgroundColor:
                       cartTotals.totalItems > 0 ? brandAccent : 'rgba(255,255,255,0.16)',
@@ -864,39 +879,409 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
             </div>
           </div>
 
-          {/* Mobile Compact Search */}
-          <div className="md:hidden pb-2.5">
-            <div className="relative w-full">
-              <Search
-                size={16}
-                className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
-              />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
-                placeholder="Buscar produto ou serviço..."
-                className="w-full h-10 pl-9 pr-9 bg-slate-100 focus:bg-white border border-slate-200 focus:border-blue-500 rounded-xl text-sm text-slate-900 placeholder:text-slate-400 outline-none transition-all"
-              />
-              {searchQuery && (
+          {/* Expandable Mobile Search */}
+          <AnimatePresence>
+            {isMobileSearchOpen && (
+              <motion.div
+                initial={{ height: 0, opacity: 0 }}
+                animate={{ height: 'auto', opacity: 1 }}
+                exit={{ height: 0, opacity: 0 }}
+                transition={{ duration: 0.2 }}
+                className="md:hidden overflow-hidden pb-2.5"
+              >
+                <div className="relative w-full pt-1">
+                  <Search
+                    size={15}
+                    className="absolute left-3 top-[54%] -translate-y-1/2 text-slate-400 pointer-events-none"
+                  />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={e => setSearchQuery(e.target.value)}
+                    placeholder="Buscar produto ou serviço..."
+                    autoFocus
+                    className="w-full h-10 pl-9 pr-9 bg-slate-100 focus:bg-white border border-slate-200 focus:border-blue-500 rounded-xl text-sm text-slate-900 placeholder:text-slate-400 outline-none"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      className="absolute right-2.5 top-[54%] -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                      aria-label="Limpar busca"
+                    >
+                      <X size={14} />
+                    </button>
+                  )}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+      </header>
+
+      <main className="flex-1">
+        {/* FULL-BLEED TOP HERO — All Services Auto-Cycling with Assembling Motion + Drag/Swipe */}
+        {selectedCategory === 'all' && !searchQuery.trim() && currentHero && (
+          <section
+            id="catalogo-servicos"
+            className="relative w-full overflow-hidden bg-slate-950 h-[76dvh] min-h-[480px] sm:h-[80vh] lg:h-[84vh] max-h-[800px] select-none"
+            onMouseEnter={() => setIsHeroPaused(true)}
+            onMouseLeave={() => setIsHeroPaused(false)}
+          >
+            <motion.div
+              key={`drag-stage-${heroSlides.length}`}
+              drag={heroSlides.length > 1 ? 'x' : false}
+              dragConstraints={{ left: 0, right: 0 }}
+              dragElastic={0.18}
+              dragMomentum={false}
+              onDragStart={() => setIsDraggingHero(true)}
+              onDragEnd={handleHeroDragEnd}
+              className={`relative w-full h-full touch-pan-y ${
+                heroSlides.length > 1 ? 'cursor-grab active:cursor-grabbing' : ''
+              }`}
+            >
+              <AnimatePresence initial={false} custom={heroDirection}>
+                <motion.div
+                  key={currentHero.id}
+                  custom={heroDirection}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.42, ease: 'easeOut' }}
+                  className="absolute inset-0 w-full h-full flex items-end sm:items-center"
+                >
+                  {/* Animated Background Photography with Directional Reveal & Ken Burns Settle */}
+                  <motion.div
+                    initial={{
+                      opacity: 0,
+                      scale: 1.12,
+                      x: heroDirection * 56,
+                      clipPath: heroDirection > 0 ? 'inset(0 0 0 12%)' : 'inset(0 12% 0 0)'
+                    }}
+                    animate={{
+                      opacity: 1,
+                      scale: 1.02,
+                      x: 0,
+                      clipPath: 'inset(0 0% 0 0%)'
+                    }}
+                    exit={{
+                      opacity: 0,
+                      scale: 0.98,
+                      x: heroDirection * -56
+                    }}
+                    transition={{
+                      duration: 0.68,
+                      ease: [0.16, 1, 0.3, 1]
+                    }}
+                    className="absolute inset-0 w-full h-full"
+                  >
+                    <img
+                      src={currentHero.imageUrl}
+                      alt={currentHero.title}
+                      referrerPolicy="no-referrer"
+                      draggable={false}
+                      className="w-full h-full object-cover object-center pointer-events-none"
+                    />
+                  </motion.div>
+
+                  {/* Measured High-Contrast Editorial Scrim */}
+                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/75 to-slate-950/35 lg:bg-gradient-to-r lg:from-slate-950 lg:via-slate-950/80 lg:to-slate-950/35 pointer-events-none" />
+
+                  {/* Hero Main Content Grid */}
+                  <div className="relative z-10 w-full max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-12 pb-14 pt-8 sm:py-16 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
+                    {/* Left Stage: Word-by-Word Assembling Typography */}
+                    <div className="lg:col-span-7 max-w-2xl">
+                      {/* Index + Service Eyebrow */}
+                      <motion.div
+                        initial={{ opacity: 0, y: 14 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -10 }}
+                        transition={{ duration: 0.45, delay: 0.05, ease: [0.16, 1, 0.3, 1] }}
+                        className="flex items-center gap-2.5 text-xs sm:text-sm font-semibold text-blue-300 mb-3"
+                      >
+                        <span className="font-mono tabular-nums text-white/80">
+                          {String(activeHeroIndex + 1).padStart(2, '0')}/
+                          {String(heroSlides.length).padStart(2, '0')}
+                        </span>
+                        <span aria-hidden="true" className="text-white/30">
+                          ·
+                        </span>
+                        <span className="truncate">{currentHero.eyebrow}</span>
+                      </motion.div>
+
+                      {/* Word-by-Word Self-Constructing Headline */}
+                      <h1 className="text-3xl sm:text-5xl lg:text-[54px] font-extrabold tracking-tight leading-[1.06] text-white text-balance">
+                        {currentHero.title.split(' ').map((word, wIdx) => (
+                          <span
+                            key={`${currentHero.id}-w-${wIdx}`}
+                            className="inline-block overflow-hidden align-bottom mr-[0.26em] pb-1"
+                          >
+                            <motion.span
+                              initial={{ y: '115%', opacity: 0, rotate: 2.5 }}
+                              animate={{ y: '0%', opacity: 1, rotate: 0 }}
+                              exit={{ y: '-85%', opacity: 0 }}
+                              transition={{
+                                duration: 0.55,
+                                delay: 0.08 + wIdx * 0.06,
+                                ease: [0.16, 1, 0.3, 1]
+                              }}
+                              className="inline-block"
+                            >
+                              {word}
+                            </motion.span>
+                          </span>
+                        ))}
+                      </h1>
+
+                      {/* Animated Architectural Accent Rule */}
+                      <motion.div
+                        initial={{ scaleX: 0, opacity: 0 }}
+                        animate={{ scaleX: 1, opacity: 1 }}
+                        exit={{ scaleX: 0, opacity: 0 }}
+                        transition={{ duration: 0.55, delay: 0.22, ease: [0.16, 1, 0.3, 1] }}
+                        className="origin-left h-[3px] w-20 rounded-full mt-4 mb-4"
+                        style={{ backgroundColor: brandAccent }}
+                      />
+
+                      {/* Assembling Description */}
+                      <motion.p
+                        initial={{ opacity: 0, y: 16 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -8 }}
+                        transition={{ duration: 0.5, delay: 0.26, ease: [0.16, 1, 0.3, 1] }}
+                        className="text-sm sm:text-base lg:text-lg text-slate-200/95 leading-relaxed max-w-xl line-clamp-3"
+                      >
+                        {currentHero.subtitle}
+                      </motion.p>
+
+                      {/* Assembling Service Price & Actions */}
+                      <motion.div
+                        initial={{ opacity: 0, y: 18 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -10 }}
+                        transition={{ duration: 0.5, delay: 0.34, ease: [0.16, 1, 0.3, 1] }}
+                        onPointerDown={e => e.stopPropagation()}
+                        className="mt-5 sm:mt-7 flex flex-col gap-4"
+                      >
+                        {currentHero.serviceRef && (() => {
+                          const sp = getServicePricingInfo(currentHero.serviceRef);
+                          return (
+                            <div className="flex items-baseline gap-3 flex-wrap">
+                              <span className="text-lg sm:text-xl font-extrabold text-white tabular-nums">
+                                {sp.isQuote ? 'Orçamento sob consulta' : `${sp.prefix}${formatBRL(sp.current)}`}
+                              </span>
+                              {sp.original && (
+                                <span className="text-xs sm:text-sm text-slate-400 line-through tabular-nums">
+                                  {formatBRL(sp.original)}
+                                </span>
+                              )}
+                              {sp.discountPercent > 0 && (
+                                <span className="text-xs font-bold text-rose-400 tabular-nums">
+                                  -{sp.discountPercent}% OFF
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })()}
+
+                        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
+                          {currentHero.serviceRef ? (
+                            <>
+                              {(() => {
+                                const srvWa = buildServiceWhatsAppHref(currentHero.serviceRef);
+                                return srvWa ? (
+                                  <a
+                                    href={srvWa}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="h-11 sm:h-12 px-5 sm:px-6 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition-colors shadow-lg whitespace-nowrap"
+                                  >
+                                    <MessageCircle size={17} />
+                                    <span>Solicitar no WhatsApp</span>
+                                  </a>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={renderWhatsAppMissingNotice}
+                                    className="h-11 sm:h-12 px-5 sm:px-6 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
+                                  >
+                                    <MessageCircle size={17} />
+                                    <span>Solicitar no WhatsApp</span>
+                                  </button>
+                                );
+                              })()}
+                              <button
+                                type="button"
+                                onClick={() => openServiceModal(currentHero.serviceRef!)}
+                                className="h-11 sm:h-12 px-4 sm:px-5 rounded-xl bg-white/12 hover:bg-white/22 backdrop-blur-md border border-white/20 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                              >
+                                <span>Ver Detalhes</span>
+                                <ChevronRight size={15} />
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              {currentHero.ctaAction === 'whatsapp' && generalWhatsAppHref ? (
+                                <a
+                                  href={generalWhatsAppHref}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="h-11 sm:h-12 px-5 sm:px-6 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition-colors shadow-lg whitespace-nowrap"
+                                >
+                                  <MessageCircle size={17} />
+                                  <span>{currentHero.ctaLabel}</span>
+                                </a>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => handleHeroAction(currentHero)}
+                                  className="h-11 sm:h-12 px-5 sm:px-6 rounded-xl text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition-transform active:scale-[0.98] cursor-pointer shadow-lg whitespace-nowrap"
+                                  style={{ backgroundColor: brandAccent }}
+                                >
+                                  <span>{currentHero.ctaLabel}</span>
+                                  <ChevronRight size={16} />
+                                </button>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      </motion.div>
+                    </div>
+
+                    {/* Right Stage (Desktop): Crisp Assembling Service Image Showcase Frame */}
+                    <div className="hidden lg:flex lg:col-span-5 justify-end">
+                      <motion.div
+                        initial={{ opacity: 0, y: 28, scale: 0.92, rotate: heroDirection * 1.5 }}
+                        animate={{ opacity: 1, y: 0, scale: 1, rotate: 0 }}
+                        exit={{ opacity: 0, y: -20, scale: 0.94 }}
+                        transition={{ duration: 0.65, delay: 0.14, ease: [0.16, 1, 0.3, 1] }}
+                        onPointerDown={e => e.stopPropagation()}
+                        onClick={() =>
+                          currentHero.serviceRef
+                            ? openServiceModal(currentHero.serviceRef)
+                            : handleHeroAction(currentHero)
+                        }
+                        className="w-full max-w-[460px] rounded-3xl overflow-hidden border border-white/20 bg-slate-900/70 backdrop-blur-md shadow-2xl cursor-pointer group"
+                      >
+                        <motion.div
+                          initial={{ clipPath: 'inset(0 100% 0 0)' }}
+                          animate={{ clipPath: 'inset(0 0% 0 0)' }}
+                          transition={{ duration: 0.72, delay: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                          className="aspect-[4/3] w-full overflow-hidden relative"
+                        >
+                          <img
+                            src={currentHero.imageUrl}
+                            alt={currentHero.title}
+                            referrerPolicy="no-referrer"
+                            draggable={false}
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                          />
+                          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-transparent to-transparent" />
+                          <motion.div
+                            initial={{ opacity: 0, y: 12 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{ duration: 0.45, delay: 0.36 }}
+                            className="absolute bottom-4 left-5 right-5 flex items-center justify-between gap-3 text-white"
+                          >
+                            <div className="min-w-0">
+                              <p className="text-[11px] font-medium text-blue-300 truncate">
+                                {currentHero.serviceRef?.category || 'Atendimento Especializado'}
+                              </p>
+                              <p className="text-sm font-bold truncate">{currentHero.title}</p>
+                            </div>
+                            <span className="w-9 h-9 rounded-full bg-white/15 group-hover:bg-white/25 backdrop-blur-sm flex items-center justify-center shrink-0 transition-colors">
+                              <ChevronRight size={16} />
+                            </span>
+                          </motion.div>
+                        </motion.div>
+                      </motion.div>
+                    </div>
+                  </div>
+                </motion.div>
+              </AnimatePresence>
+            </motion.div>
+
+            {/* Left / Right Navigation Arrows on Desktop */}
+            {heroSlides.length > 1 && (
+              <>
                 <button
                   type="button"
-                  onClick={() => setSearchQuery('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
-                  aria-label="Limpar busca"
+                  onClick={goToPrevHero}
+                  className="hidden md:flex absolute left-4 lg:left-6 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-black/40 hover:bg-black/70 border border-white/20 text-white items-center justify-center backdrop-blur-xs transition-colors cursor-pointer"
+                  aria-label="Serviço anterior"
                 >
-                  <X size={15} />
+                  <ChevronLeft size={20} />
                 </button>
-              )}
-            </div>
-          </div>
-        </div>
+                <button
+                  type="button"
+                  onClick={goToNextHero}
+                  className="hidden md:flex absolute right-4 lg:right-6 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-black/40 hover:bg-black/70 border border-white/20 text-white items-center justify-center backdrop-blur-xs transition-colors cursor-pointer"
+                  aria-label="Próximo serviço"
+                >
+                  <ChevronRight size={20} />
+                </button>
 
-        {/* Category Navigation Strip */}
-        <div className="border-t border-slate-100 bg-white">
-          <div className="max-w-[1400px] mx-auto px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
+                {/* Live Service Switcher & Auto-Advance Progress Bars */}
+                <div className="absolute bottom-4 sm:bottom-6 inset-x-0 z-20">
+                  <div className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-12 flex items-end justify-between gap-4">
+                    <div className="flex-1 grid grid-flow-col auto-cols-fr gap-2 sm:gap-3 max-w-2xl">
+                      {heroSlides.map((slide, idx) => {
+                        const isActive = activeHeroIndex === idx;
+                        return (
+                          <button
+                            key={slide.id}
+                            type="button"
+                            onClick={() => goToHeroIndex(idx)}
+                            className="group text-left py-1.5 cursor-pointer"
+                            aria-label={`Ver ${slide.title}`}
+                          >
+                            <span
+                              className={`hidden sm:block text-[11px] font-semibold truncate mb-1.5 transition-colors ${
+                                isActive ? 'text-white' : 'text-white/55 group-hover:text-white/85'
+                              }`}
+                            >
+                              {slide.title}
+                            </span>
+                            <div className="h-1 w-full rounded-full bg-white/25 overflow-hidden">
+                              {isActive ? (
+                                <motion.div
+                                  key={`prog-${slide.id}-${activeHeroIndex}`}
+                                  initial={{ scaleX: 0 }}
+                                  animate={{ scaleX: isHeroPaused || isDraggingHero ? 0.45 : 1 }}
+                                  transition={{
+                                    duration: isHeroPaused || isDraggingHero ? 0.3 : 5.5,
+                                    ease: 'linear'
+                                  }}
+                                  className="h-full w-full bg-white origin-left rounded-full"
+                                />
+                              ) : (
+                                <div
+                                  className={`h-full rounded-full ${
+                                    idx < activeHeroIndex ? 'w-full bg-white/60' : 'w-0'
+                                  }`}
+                                />
+                              )}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <span className="hidden sm:inline-block text-[11px] font-medium text-white/65 whitespace-nowrap shrink-0 pb-1">
+                      Arraste ou clique para alternar
+                    </span>
+                  </div>
+                </div>
+              </>
+            )}
+          </section>
+        )}
+
+        {/* Clean Category Navigation & Quick Trust Strip Below Hero */}
+        <section className="bg-white border-b border-slate-200/80">
+          <div className="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 py-2.5 flex items-center justify-between gap-4">
             <nav
-              className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto py-2.5 hide-scrollbar [&::-webkit-scrollbar]:hidden"
+              className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto py-1 hide-scrollbar [&::-webkit-scrollbar]:hidden"
               aria-label="Categorias do catálogo"
             >
               <button
@@ -908,7 +1293,7 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
                     : 'bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-900'
                 }`}
               >
-                Início
+                Todos os Produtos
               </button>
 
               {activeServices.length > 0 && (
@@ -972,492 +1357,142 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
               ))}
             </nav>
 
-            <span className="hidden lg:block text-xs font-medium text-slate-500 whitespace-nowrap shrink-0 tabular-nums">
-              {products.length > 0 ? `${products.length} produtos` : ''}
-              {products.length > 0 && activeServices.length > 0 ? ' · ' : ''}
-              {activeServices.length > 0 ? `${activeServices.length} serviços` : ''}
-            </span>
+            <div className="hidden lg:flex items-center gap-4 text-xs text-slate-500 whitespace-nowrap shrink-0">
+              <span className="inline-flex items-center gap-1.5">
+                <Truck size={14} className="text-blue-600" />
+                <span>Entrega rápida ou retirada</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <ShieldCheck size={14} className="text-emerald-600" />
+                <span>Garantia da loja</span>
+              </span>
+            </div>
           </div>
-        </div>
-      </header>
+        </section>
 
-      <main className="flex-1">
-        {/* Widescreen Flagship Hero Carousel (PC & Mobile Optimized) */}
-        {selectedCategory === 'all' && !searchQuery.trim() && currentHero && (
-          <section className="max-w-[1400px] mx-auto px-3 sm:px-6 lg:px-8 pt-4 sm:pt-6">
-            <div
-              className="relative rounded-2xl sm:rounded-3xl overflow-hidden bg-slate-950 min-h-[340px] sm:min-h-[410px] lg:min-h-[460px] flex items-end lg:items-center shadow-lg border border-slate-900/10"
-              onMouseEnter={() => setIsHeroPaused(true)}
-              onMouseLeave={() => setIsHeroPaused(false)}
-            >
-              {/* Full-bleed Hero Photography */}
-              <img
-                src={currentHero.imageUrl}
-                alt={currentHero.title}
-                referrerPolicy="no-referrer"
-                className="absolute inset-0 w-full h-full object-cover object-center transition-opacity duration-500"
-              />
-
-              {/* High-Contrast Scrim */}
-              <div className="absolute inset-0 bg-gradient-to-t from-slate-950/95 via-slate-950/75 to-slate-950/30 lg:bg-gradient-to-r lg:from-slate-950/95 lg:via-slate-950/72 lg:to-slate-950/20" />
-
-              {/* Hero Copy & CTAs */}
-              <div className="relative z-10 w-full p-5 sm:p-8 lg:p-14">
-                <div className="max-w-2xl">
-                  <p className="text-[11px] sm:text-xs font-bold uppercase tracking-widest text-blue-300 mb-2.5">
-                    {currentHero.eyebrow}
-                  </p>
-                  <h1 className="text-2xl sm:text-4xl lg:text-[44px] font-extrabold tracking-tight leading-[1.1] text-white text-balance">
-                    {currentHero.title}
-                  </h1>
-                  <p className="mt-3 sm:mt-4 text-sm sm:text-base text-slate-200 leading-relaxed max-w-xl line-clamp-3">
-                    {currentHero.subtitle}
-                  </p>
-
-                  <div className="mt-5 sm:mt-7 flex flex-wrap items-center gap-2.5 sm:gap-3">
-                    {currentHero.ctaAction === 'whatsapp' && generalWhatsAppHref ? (
-                      <a
-                        href={generalWhatsAppHref}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="h-11 sm:h-12 px-5 sm:px-6 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition-colors shadow-md whitespace-nowrap"
-                      >
-                        <MessageCircle size={17} />
-                        <span>{currentHero.ctaLabel}</span>
-                      </a>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => handleHeroAction(currentHero)}
-                        className="h-11 sm:h-12 px-5 sm:px-6 rounded-xl text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition-transform active:scale-[0.98] cursor-pointer shadow-md whitespace-nowrap"
-                        style={{ backgroundColor: brandAccent }}
-                      >
-                        <span>{currentHero.ctaLabel}</span>
-                        <ChevronRight size={16} />
-                      </button>
-                    )}
-
-                    {currentHero.ctaAction !== 'whatsapp' && generalWhatsAppHref && (
-                      <a
-                        href={generalWhatsAppHref}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="h-11 sm:h-12 px-4 sm:px-5 rounded-xl bg-white/12 hover:bg-white/20 backdrop-blur-md border border-white/20 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition-colors whitespace-nowrap"
-                      >
-                        <MessageCircle size={16} className="text-emerald-400" />
-                        <span>Chamar no WhatsApp</span>
-                      </a>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {/* Carousel Navigation Arrows & Indicators */}
-              {heroSlides.length > 1 && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setActiveHeroIndex(
-                        prev => (prev - 1 + heroSlides.length) % heroSlides.length
-                      )
-                    }
-                    className="hidden sm:flex absolute left-4 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-black/45 hover:bg-black/70 border border-white/20 text-white items-center justify-center backdrop-blur-xs transition-colors cursor-pointer"
-                    aria-label="Slide anterior"
-                  >
-                    <ChevronLeft size={20} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveHeroIndex(prev => (prev + 1) % heroSlides.length)}
-                    className="hidden sm:flex absolute right-4 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-black/45 hover:bg-black/70 border border-white/20 text-white items-center justify-center backdrop-blur-xs transition-colors cursor-pointer"
-                    aria-label="Próximo slide"
-                  >
-                    <ChevronRight size={20} />
-                  </button>
-
-                  <div className="absolute bottom-3.5 right-4 sm:bottom-5 sm:right-8 z-20 flex items-center gap-1.5">
-                    {heroSlides.map((slide, idx) => (
-                      <button
-                        key={slide.id}
-                        type="button"
-                        onClick={() => setActiveHeroIndex(idx)}
-                        className={`h-2 rounded-full transition-all cursor-pointer ${
-                          activeHeroIndex === idx
-                            ? 'w-7 bg-white'
-                            : 'w-2 bg-white/40 hover:bg-white/70'
-                        }`}
-                        aria-label={`Ir para banner ${idx + 1}`}
-                      />
-                    ))}
-                  </div>
-                </>
-              )}
-            </div>
-
-            {/* Store Trust Strip Below Hero */}
-            <div className="mt-3 bg-white border border-slate-200/80 rounded-2xl px-4 sm:px-6 py-3 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs text-slate-600">
-              <div className="flex items-center gap-2.5">
-                <MessageCircle size={16} className="text-emerald-600 shrink-0" />
-                <span className="font-semibold text-slate-800">
-                  Atendimento e orçamento direto no WhatsApp
-                </span>
-              </div>
-              <div className="flex items-center gap-2.5">
-                <Truck size={16} className="text-blue-600 shrink-0" />
-                <span className="font-semibold text-slate-800">
-                  Entrega rápida ou retirada presencial
-                </span>
-              </div>
-              <div className="flex items-center gap-2.5">
-                <ShieldCheck size={16} className="text-amber-600 shrink-0" />
-                <span className="font-semibold text-slate-800">
-                  Garantia e transparência na {storeDisplayName}
-                </span>
-              </div>
-            </div>
-          </section>
-        )}
-
-        {/* Services Showcase & Service Heroes Section */}
-        {showServicesSection && filteredServices.length > 0 && (
-          <section
-            id="catalogo-servicos"
-            className="max-w-[1400px] mx-auto px-3 sm:px-6 lg:px-8 pt-7 sm:pt-9"
-          >
-            <div className="flex items-end justify-between gap-3 mb-4 sm:mb-5">
+        {/* Services Directory View (only when user explicitly selects "Serviços" tab) */}
+        {showServicesDirectory && (
+          <section className="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 py-6 sm:py-8">
+            <div className="flex items-center justify-between gap-3 mb-5">
               <div>
-                <p className="text-[11px] font-bold uppercase tracking-widest text-blue-600">
-                  Atendimento Profissional
-                </p>
-                <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight mt-0.5">
+                <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">
                   Serviços Especializados
                 </h2>
-              </div>
-              {selectedCategory !== 'services' && filteredServices.length > 3 && (
-                <button
-                  type="button"
-                  onClick={() => setSelectedCategory('services')}
-                  className="text-xs font-bold text-blue-600 hover:text-blue-700 inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <span>Ver todos os serviços</span>
-                  <ChevronRight size={14} />
-                </button>
-              )}
-            </div>
-
-            {/* Featured Service Hero Split Card (Herói de Serviço) */}
-            {(() => {
-              const primaryHeroService =
-                filteredServices.find(s => s.isHeroFeatured) || filteredServices[0];
-              const otherServices = filteredServices.filter(s => s.id !== primaryHeroService.id);
-              const sp = getServicePricingInfo(primaryHeroService);
-              const heroWaHref = buildServiceWhatsAppHref(primaryHeroService);
-
-              return (
-                <div className="space-y-5">
-                  <div className="bg-white border border-slate-200/90 rounded-2xl sm:rounded-3xl overflow-hidden shadow-xs grid grid-cols-1 lg:grid-cols-12 items-stretch">
-                    <div
-                      onClick={() => openServiceModal(primaryHeroService)}
-                      className="lg:col-span-6 relative min-h-[220px] sm:min-h-[280px] lg:min-h-[320px] bg-slate-900 overflow-hidden cursor-pointer group"
-                    >
-                      <img
-                        src={primaryHeroService.imageUrl || serviceSmartphoneRepairImg}
-                        alt={primaryHeroService.title}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                      />
-                      <div className="absolute inset-0 bg-gradient-to-t from-slate-950/60 via-transparent to-transparent" />
-                      {sp.discountPercent > 0 && (
-                        <span className="absolute top-3.5 left-3.5 px-2.5 py-1 rounded-md bg-rose-600 text-white text-xs font-extrabold tabular-nums shadow-sm">
-                          -{sp.discountPercent}% OFF
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="lg:col-span-6 p-5 sm:p-7 lg:p-9 flex flex-col justify-between">
-                      <div>
-                        <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 flex-wrap">
-                          <span className="text-blue-600 font-bold uppercase tracking-wider">
-                            {primaryHeroService.category || 'Serviço em Destaque'}
-                          </span>
-                          {primaryHeroService.turnaroundTime && (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <span className="inline-flex items-center gap-1 text-slate-600">
-                                <Clock size={13} />
-                                {primaryHeroService.turnaroundTime}
-                              </span>
-                            </>
-                          )}
-                        </div>
-
-                        <h3
-                          onClick={() => openServiceModal(primaryHeroService)}
-                          className="mt-2 text-xl sm:text-2xl lg:text-3xl font-extrabold text-slate-900 tracking-tight cursor-pointer hover:text-blue-600 transition-colors"
-                        >
-                          {primaryHeroService.title}
-                        </h3>
-
-                        <p className="mt-3 text-sm text-slate-600 leading-relaxed line-clamp-3">
-                          {primaryHeroService.description ||
-                            'Atendimento técnico especializado com peças de qualidade, garantia da loja e orçamento transparente pelo WhatsApp.'}
-                        </p>
-                      </div>
-
-                      <div className="mt-6 pt-5 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                        <div>
-                          {sp.original && (
-                            <p className="text-xs text-slate-400 line-through tabular-nums">
-                              De {formatBRL(sp.original)}
-                            </p>
-                          )}
-                          <p className="text-2xl font-extrabold text-slate-950 tabular-nums">
-                            {sp.isQuote ? 'Sob consulta' : `${sp.prefix}${formatBRL(sp.current)}`}
-                          </p>
-                        </div>
-
-                        <div className="flex items-center gap-2.5">
-                          <button
-                            type="button"
-                            onClick={() => openServiceModal(primaryHeroService)}
-                            className="h-11 px-4 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-800 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
-                          >
-                            Ver Detalhes
-                          </button>
-
-                          {heroWaHref ? (
-                            <a
-                              href={heroWaHref}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="h-11 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-2 transition-colors whitespace-nowrap shadow-xs"
-                            >
-                              <MessageCircle size={16} />
-                              <span>Solicitar no WhatsApp</span>
-                            </a>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={renderWhatsAppMissingNotice}
-                              className="h-11 px-5 rounded-xl bg-slate-100 text-slate-600 text-xs font-bold inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
-                            >
-                              <MessageCircle size={16} />
-                              <span>Solicitar no WhatsApp</span>
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Additional Services Grid */}
-                  {otherServices.length > 0 && (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
-                      {otherServices.map((service, idx) => {
-                        const srvPricing = getServicePricingInfo(service);
-                        const srvWa = buildServiceWhatsAppHref(service);
-                        return (
-                          <article
-                            key={service.id}
-                            className="bg-white border border-slate-200/90 hover:border-slate-300 rounded-2xl overflow-hidden flex flex-col hover:shadow-md transition-all group"
-                          >
-                            <div
-                              onClick={() => openServiceModal(service)}
-                              className="aspect-[16/10] bg-slate-900 relative overflow-hidden cursor-pointer"
-                            >
-                              <img
-                                src={
-                                  service.imageUrl ||
-                                  (idx % 2 === 0
-                                    ? serviceMaintenanceImg
-                                    : serviceSmartphoneRepairImg)
-                                }
-                                alt={service.title}
-                                referrerPolicy="no-referrer"
-                                loading="lazy"
-                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                              />
-                              <div className="absolute inset-0 bg-gradient-to-t from-slate-950/50 via-transparent to-transparent" />
-                              {srvPricing.discountPercent > 0 && (
-                                <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-rose-600 text-white text-[11px] font-extrabold tabular-nums">
-                                  -{srvPricing.discountPercent}% OFF
-                                </span>
-                              )}
-                            </div>
-
-                            <div className="p-4 flex-1 flex flex-col">
-                              <div
-                                onClick={() => openServiceModal(service)}
-                                className="cursor-pointer flex-1 flex flex-col"
-                              >
-                                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 truncate">
-                                  <span className="text-blue-600 uppercase tracking-wider font-bold">
-                                    {service.category || 'Serviço'}
-                                  </span>
-                                  {service.turnaroundTime && (
-                                    <>
-                                      <span aria-hidden="true">·</span>
-                                      <span className="truncate">{service.turnaroundTime}</span>
-                                    </>
-                                  )}
-                                </div>
-
-                                <h3 className="mt-1 text-base font-extrabold text-slate-900 line-clamp-2 group-hover:text-blue-600 transition-colors">
-                                  {service.title}
-                                </h3>
-
-                                {service.description && (
-                                  <p className="mt-1.5 text-xs text-slate-500 line-clamp-2 leading-relaxed">
-                                    {service.description}
-                                  </p>
-                                )}
-
-                                <div className="mt-auto pt-3">
-                                  {srvPricing.original && (
-                                    <p className="text-[11px] text-slate-400 line-through tabular-nums">
-                                      De {formatBRL(srvPricing.original)}
-                                    </p>
-                                  )}
-                                  <p className="text-lg font-extrabold text-slate-950 tabular-nums">
-                                    {srvPricing.isQuote
-                                      ? 'Sob consulta'
-                                      : `${srvPricing.prefix}${formatBRL(srvPricing.current)}`}
-                                  </p>
-                                </div>
-                              </div>
-
-                              <div className="mt-3.5 pt-3 border-t border-slate-100 flex items-center gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() => openServiceModal(service)}
-                                  className="h-11 px-3.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-800 text-xs font-bold transition-colors cursor-pointer"
-                                >
-                                  Detalhes
-                                </button>
-                                {srvWa ? (
-                                  <a
-                                    href={srvWa}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="h-11 flex-1 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
-                                  >
-                                    <MessageCircle size={15} />
-                                    <span>Chamar no WhatsApp</span>
-                                  </a>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    onClick={renderWhatsAppMissingNotice}
-                                    className="h-11 flex-1 px-3 rounded-xl bg-slate-100 text-slate-600 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                                  >
-                                    <MessageCircle size={15} />
-                                    <span>Chamar no WhatsApp</span>
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-                          </article>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              );
-            })()}
-          </section>
-        )}
-
-        {/* Featured Deals Strip when Unfiltered and Promos Exist */}
-        {selectedCategory === 'all' && !searchQuery.trim() && promoProducts.length > 1 && (
-          <section className="max-w-[1400px] mx-auto px-3 sm:px-6 lg:px-8 pt-7 sm:pt-9">
-            <div className="flex items-center justify-between gap-3 mb-3.5">
-              <div>
-                <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight flex items-center gap-2">
-                  <Tag size={18} className="text-rose-600" />
-                  <span>Ofertas com Desconto</span>
-                </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Preços promocionais selecionados enquanto durar o estoque
+                <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+                  Toque em qualquer serviço para ver os detalhes ou solicitar orçamento no WhatsApp
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setSelectedCategory('ofertas')}
-                className="text-xs font-bold text-blue-600 hover:text-blue-700 inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                onClick={() => setSelectedCategory('all')}
+                className="text-xs font-bold text-blue-600 hover:underline whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <span>Ver todas</span>
-                <ChevronRight size={14} />
+                Voltar ao início
               </button>
             </div>
 
-            <div className="flex lg:grid lg:grid-cols-4 gap-3 sm:gap-4 overflow-x-auto pb-2 snap-x snap-mandatory hide-scrollbar [&::-webkit-scrollbar]:hidden">
-              {promoProducts.slice(0, 4).map(product => {
-                const pricing = getPricingInfo(product);
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {filteredServices.map((service, idx) => {
+                const srvPricing = getServicePricingInfo(service);
+                const srvWa = buildServiceWhatsAppHref(service);
                 return (
-                  <div
-                    key={`promo-${product.id}`}
-                    onClick={() => openProductModal(product)}
-                    className="min-w-[215px] sm:min-w-[240px] lg:min-w-0 snap-start bg-white border border-slate-200/90 hover:border-slate-300 rounded-2xl p-3 flex items-center gap-3 cursor-pointer hover:shadow-md transition-all"
+                  <article
+                    key={service.id}
+                    className="bg-white border border-slate-200/80 hover:border-slate-300 rounded-2xl overflow-hidden flex flex-col hover:shadow-md transition-all group"
                   >
-                    <div className="w-20 h-20 rounded-xl bg-slate-50 border border-slate-100 shrink-0 overflow-hidden flex items-center justify-center p-1.5 relative">
-                      {product.photo ? (
-                        <img
-                          src={product.photo}
-                          alt={product.name}
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-contain"
-                        />
-                      ) : (
-                        <ImageIcon size={22} className="text-slate-300" />
-                      )}
-                      {pricing.discountPercent > 0 && (
-                        <span className="absolute top-1 left-1 px-1.5 py-0.5 bg-rose-600 text-white text-[10px] font-extrabold rounded tabular-nums">
-                          -{pricing.discountPercent}%
-                        </span>
-                      )}
+                    <div
+                      onClick={() => openServiceModal(service)}
+                      className="aspect-[4/3] bg-slate-900 relative overflow-hidden cursor-pointer"
+                    >
+                      <img
+                        src={
+                          service.imageUrl ||
+                          (idx % 2 === 0 ? serviceMaintenanceImg : serviceSmartphoneRepairImg)
+                        }
+                        alt={service.title}
+                        referrerPolicy="no-referrer"
+                        loading="lazy"
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
                     </div>
-                    <div className="min-w-0 flex-1">
-                      <h3 className="text-xs sm:text-sm font-bold text-slate-900 line-clamp-2 leading-snug">
-                        {product.name}
+                    <div className="p-4 flex-1 flex flex-col">
+                      <span className="text-[11px] font-semibold text-blue-600 truncate">
+                        {service.category || 'Serviço'}
+                      </span>
+                      <h3
+                        onClick={() => openServiceModal(service)}
+                        className="mt-1 text-base font-bold text-slate-900 cursor-pointer group-hover:text-blue-600"
+                      >
+                        {service.title}
                       </h3>
-                      {pricing.originalPrice && (
-                        <p className="text-[11px] text-slate-400 line-through tabular-nums mt-1">
-                          {formatBRL(pricing.originalPrice)}
+                      {service.description && (
+                        <p className="mt-1.5 text-xs text-slate-500 line-clamp-2 leading-relaxed">
+                          {service.description}
                         </p>
                       )}
-                      <p className="text-sm sm:text-base font-extrabold text-slate-950 tabular-nums">
-                        {formatBRL(pricing.currentPrice)}
+                      <p className="mt-auto pt-3 text-base font-extrabold text-slate-950 tabular-nums">
+                        {srvPricing.isQuote
+                          ? 'Sob consulta'
+                          : `${srvPricing.prefix}${formatBRL(srvPricing.current)}`}
                       </p>
+                      <div className="mt-3 pt-3 border-t border-slate-100 flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => openServiceModal(service)}
+                          className="h-9 px-3 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
+                        >
+                          Detalhes
+                        </button>
+                        {srvWa ? (
+                          <a
+                            href={srvWa}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="h-9 flex-1 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5"
+                          >
+                            <MessageCircle size={14} />
+                            <span>WhatsApp</span>
+                          </a>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={renderWhatsAppMissingNotice}
+                            className="h-9 flex-1 px-3 rounded-xl bg-slate-100 text-slate-600 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                          >
+                            <MessageCircle size={14} />
+                            <span>WhatsApp</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  </div>
+                  </article>
                 );
               })}
             </div>
           </section>
         )}
 
-        {/* Main Products Catalog Section */}
+        {/* Main Compact Modern Products Grid Directly Below Hero */}
         {showProductsSection && (
           <section
             id="catalogo-produtos"
-            className="max-w-[1400px] mx-auto px-3 sm:px-6 lg:px-8 py-7 sm:py-9"
+            className="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 py-6 sm:py-8"
           >
-            {/* Filter / Sort Toolbar */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 mb-5 border-b border-slate-200/80">
+            {/* Compact Filter / Sort Toolbar */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 mb-5 border-b border-slate-200/75">
               <div className="flex items-center flex-wrap gap-2">
-                <h2 className="text-lg sm:text-2xl font-extrabold text-slate-900 tracking-tight">
+                <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight">
                   {selectedCategory === 'all'
-                    ? 'Produtos em Destaque'
+                    ? 'Produtos à Venda'
                     : selectedCategory === 'ofertas'
                       ? 'Ofertas e Promoções'
                       : selectedCategory === 'videos'
                         ? 'Produtos com Vídeo'
                         : selectedCategory}
                 </h2>
-                <span className="text-xs font-semibold text-slate-500 tabular-nums">
-                  ({filteredProducts.length}{' '}
-                  {filteredProducts.length === 1 ? 'produto' : 'produtos'})
+                <span className="text-xs font-medium text-slate-500 tabular-nums">
+                  · {filteredProducts.length}{' '}
+                  {filteredProducts.length === 1 ? 'item' : 'itens'}
                 </span>
                 {(selectedCategory !== 'all' || searchQuery.trim()) && (
                   <button
@@ -1474,17 +1509,17 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
               </div>
 
               <div className="flex items-center gap-2 self-start sm:self-auto">
-                <ArrowUpDown size={15} className="text-slate-400 shrink-0" />
-                <label htmlFor="catalog-sort" className="text-xs font-semibold text-slate-500">
+                <ArrowUpDown size={14} className="text-slate-400 shrink-0" />
+                <label htmlFor="catalog-sort" className="text-xs font-medium text-slate-500">
                   Ordenar:
                 </label>
                 <select
                   id="catalog-sort"
                   value={sortBy}
                   onChange={e => setSortBy(e.target.value as SortOption)}
-                  className="h-9 px-3 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 outline-none focus:border-blue-500 cursor-pointer"
+                  className="h-9 px-3 bg-white border border-slate-200/90 rounded-xl text-xs font-bold text-slate-800 outline-none focus:border-blue-500 cursor-pointer"
                 >
-                  <option value="featured">Destaques da Loja</option>
+                  <option value="featured">Destaques</option>
                   <option value="discount">Maior Desconto</option>
                   <option value="price_asc">Menor Preço</option>
                   <option value="price_desc">Maior Preço</option>
@@ -1494,15 +1529,15 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
             </div>
 
             {filteredProducts.length === 0 ? (
-              <div className="bg-white border border-slate-200 rounded-3xl p-10 text-center max-w-lg mx-auto my-8">
-                <div className="w-14 h-14 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-4">
-                  <Search size={24} />
+              <div className="bg-white border border-slate-200/80 rounded-2xl p-10 text-center max-w-md mx-auto my-8">
+                <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3">
+                  <Search size={22} />
                 </div>
-                <h3 className="text-base font-extrabold text-slate-900">
+                <h3 className="text-base font-bold text-slate-900">
                   Nenhum produto encontrado
                 </h3>
-                <p className="text-xs sm:text-sm text-slate-500 mt-1.5 mb-5">
-                  Não encontramos produtos correspondentes à sua busca ou filtro atual.
+                <p className="text-xs text-slate-500 mt-1 mb-5">
+                  Tente outra busca ou limpe o filtro atual para ver toda a vitrine.
                 </p>
                 <button
                   type="button"
@@ -1512,26 +1547,25 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
                   }}
                   className="h-10 px-5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-colors cursor-pointer"
                 >
-                  Ver Todo o Catálogo
+                  Ver Todos os Produtos
                 </button>
               </div>
             ) : (
-              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-2.5 sm:gap-4">
                 {filteredProducts.map(product => {
                   const pricing = getPricingInfo(product);
                   const qtyInCart = getCartQuantityForProduct(product.id);
                   const productWaHref = buildProductWhatsAppHref(product);
-                  const extraPhotosCount = product.additionalPhotos?.length || 0;
 
                   return (
                     <article
                       key={product.id}
-                      className="bg-white border border-slate-200/90 hover:border-slate-300 rounded-2xl overflow-hidden flex flex-col hover:shadow-[0_12px_32px_-12px_rgba(15,23,42,0.12)] transition-all group"
+                      className="bg-white border border-slate-200/75 hover:border-slate-300 rounded-2xl overflow-hidden flex flex-col hover:-translate-y-0.5 hover:shadow-[0_10px_28px_-12px_rgba(15,23,42,0.12)] transition-all duration-200 group"
                     >
-                      {/* Product Photo */}
+                      {/* Compact Light Photo Stage */}
                       <div
                         onClick={() => openProductModal(product)}
-                        className="relative aspect-[4/3] bg-slate-50 border-b border-slate-100 overflow-hidden cursor-pointer flex items-center justify-center p-2.5 sm:p-4"
+                        className="relative aspect-square bg-slate-50/90 overflow-hidden cursor-pointer flex items-center justify-center p-2.5 sm:p-3"
                       >
                         {product.photo ? (
                           <img
@@ -1542,117 +1576,86 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
                             className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300"
                           />
                         ) : (
-                          <ImageIcon size={36} className="text-slate-300" />
+                          <ImageIcon size={30} className="text-slate-300" />
                         )}
 
                         {pricing.discountPercent > 0 ? (
-                          <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-rose-600 text-white text-[11px] font-extrabold shadow-xs tabular-nums">
-                            -{pricing.discountPercent}% OFF
+                          <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-extrabold tabular-nums">
+                            -{pricing.discountPercent}%
                           </span>
                         ) : pricing.isPromo ? (
-                          <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-rose-600 text-white text-[11px] font-extrabold shadow-xs">
+                          <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-extrabold">
                             Oferta
                           </span>
                         ) : null}
 
                         {product.videoUrl && (
                           <span
-                            className="absolute top-2.5 right-2.5 px-2 py-1 rounded-md bg-slate-900/80 text-white text-[10px] font-bold inline-flex items-center gap-1 backdrop-blur-xs"
-                            title="Este produto possui vídeo"
+                            className="absolute top-2 right-2 w-7 h-7 rounded-full bg-slate-900/75 text-white flex items-center justify-center backdrop-blur-xs"
+                            title="Ver vídeo do produto"
                           >
-                            <PlayCircle size={12} />
-                            <span className="hidden sm:inline">Vídeo</span>
-                          </span>
-                        )}
-
-                        {extraPhotosCount > 0 && (
-                          <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-white/90 border border-slate-200 text-slate-600 text-[10px] font-bold tabular-nums">
-                            +{extraPhotosCount} foto{extraPhotosCount > 1 ? 's' : ''}
+                            <PlayCircle size={14} />
                           </span>
                         )}
                       </div>
 
-                      {/* Product Info & Pricing */}
-                      <div className="p-3 sm:p-4 flex-1 flex flex-col">
+                      {/* Lightweight Product Metadata & Single-Row Action Bar */}
+                      <div className="p-2.5 sm:p-3 flex-1 flex flex-col">
                         <div
                           onClick={() => openProductModal(product)}
                           className="cursor-pointer flex-1 flex flex-col"
                         >
-                          <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider truncate min-h-[16px]">
+                          <span className="text-[11px] font-medium text-slate-400 truncate">
                             {product.category || storeDisplayName}
                           </span>
 
-                          <h3 className="mt-1 text-[13px] sm:text-[15px] font-bold text-slate-900 line-clamp-2 leading-snug min-h-[2.4rem] group-hover:text-blue-600 transition-colors">
+                          <h3 className="mt-0.5 text-[13px] font-semibold text-slate-900 line-clamp-2 leading-snug min-h-[2.25rem] group-hover:text-blue-600 transition-colors">
                             {product.name}
                           </h3>
 
-                          <div className="mt-auto pt-3">
-                            {pricing.originalPrice ? (
-                              <p className="text-[11px] sm:text-xs text-slate-400 line-through tabular-nums">
-                                De {formatBRL(pricing.originalPrice)}
-                              </p>
-                            ) : (
-                              <p
-                                className="text-[11px] text-transparent select-none"
-                                aria-hidden="true"
-                              >
-                                .
+                          <div className="mt-auto pt-2">
+                            {pricing.originalPrice && (
+                              <p className="text-[11px] text-slate-400 line-through tabular-nums leading-none mb-0.5">
+                                {formatBRL(pricing.originalPrice)}
                               </p>
                             )}
-
-                            <div className="flex items-baseline gap-1.5 flex-wrap">
-                              <span className="text-base sm:text-xl font-extrabold text-slate-950 tabular-nums">
-                                {formatBRL(pricing.currentPrice)}
-                              </span>
-                            </div>
-
-                            <p className="mt-1 text-[11px] font-medium text-slate-500 tabular-nums">
-                              {pricing.savingsAmount > 0 ? (
-                                <span className="text-emerald-700 font-semibold">
-                                  Economize {formatBRL(pricing.savingsAmount)}
-                                </span>
-                              ) : product.quantity <= 5 ? (
-                                <span className="text-amber-700 font-semibold">
-                                  Restam {product.quantity} un.
-                                </span>
-                              ) : (
-                                <span>Em estoque ({product.quantity} un.)</span>
-                              )}
+                            <p className="text-[15px] sm:text-base font-extrabold text-slate-950 tabular-nums leading-tight">
+                              {formatBRL(pricing.currentPrice)}
                             </p>
                           </div>
                         </div>
 
-                        <div className="mt-3.5 pt-3 border-t border-slate-100 flex flex-col sm:flex-row gap-2">
+                        <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center gap-1.5">
                           {qtyInCart > 0 ? (
-                            <div className="h-11 sm:flex-1 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-between px-1.5">
+                            <div className="h-9 flex-1 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-between px-1">
                               <button
                                 type="button"
                                 onClick={() => updateCartQty(product.id, -1)}
-                                className="w-8 h-8 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 flex items-center justify-center cursor-pointer"
+                                className="w-7 h-7 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 flex items-center justify-center cursor-pointer"
                                 aria-label="Diminuir quantidade"
                               >
-                                <Minus size={14} />
+                                <Minus size={13} />
                               </button>
-                              <span className="text-xs font-extrabold text-slate-900 tabular-nums px-1">
+                              <span className="text-xs font-extrabold text-slate-900 tabular-nums">
                                 {qtyInCart}
                               </span>
                               <button
                                 type="button"
                                 onClick={() => updateCartQty(product.id, 1)}
                                 disabled={qtyInCart >= product.quantity}
-                                className="w-8 h-8 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white flex items-center justify-center cursor-pointer"
+                                className="w-7 h-7 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white flex items-center justify-center cursor-pointer"
                                 aria-label="Aumentar quantidade"
                               >
-                                <Plus size={14} />
+                                <Plus size={13} />
                               </button>
                             </div>
                           ) : (
                             <button
                               type="button"
                               onClick={() => addToCart(product, 1)}
-                              className="h-11 sm:flex-1 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 active:scale-[0.98] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
+                              className="h-9 flex-1 px-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 active:scale-[0.98] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
                             >
-                              <ShoppingBag size={14} />
+                              <ShoppingBag size={13} />
                               <span>Adicionar</span>
                             </button>
                           )}
@@ -1662,20 +1665,21 @@ const CustomerCatalog: React.FC<CustomerCatalogProps> = ({
                               href={productWaHref}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="h-11 sm:px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all whitespace-nowrap"
-                              title={`Comprar ${product.name} pelo WhatsApp`}
+                              className="w-9 h-9 rounded-xl bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white border border-emerald-200/70 inline-flex items-center justify-center transition-colors shrink-0"
+                              title={`Chamar no WhatsApp sobre ${product.name}`}
+                              aria-label={`Chamar no WhatsApp sobre ${product.name}`}
                             >
                               <MessageCircle size={15} />
-                              <span>WhatsApp</span>
                             </a>
                           ) : (
                             <button
                               type="button"
                               onClick={renderWhatsAppMissingNotice}
-                              className="h-11 sm:px-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+                              className="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                              title="WhatsApp"
+                              aria-label="WhatsApp"
                             >
                               <MessageCircle size={15} />
-                              <span>WhatsApp</span>
                             </button>
                           )}
                         </div>

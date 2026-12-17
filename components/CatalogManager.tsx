@@ -25,6 +25,7 @@ import {
 import { Product, AppSettings, CatalogService, CatalogHeroBanner } from '../types';
 import { OnlineDB } from '../utils/api';
 import { getAppBaseUrl } from '../utils';
+import { DEFAULT_CATALOG_SERVICES, resolveCatalogServices } from '../utils/defaultCatalogServices';
 
 interface CatalogManagerProps {
   products: Product[];
@@ -64,7 +65,7 @@ const CatalogManager: React.FC<CatalogManagerProps> = ({
 
   const showToast = (msg: string) => setToastMessage(msg);
 
-  const services: CatalogService[] = settings.catalogServices || [];
+  const services: CatalogService[] = resolveCatalogServices(settings.catalogServices);
   const heroes: CatalogHeroBanner[] = settings.catalogHeroes || [];
 
   const persistSettings = async (newSettings: AppSettings, successMessage: string) => {
@@ -1231,14 +1232,29 @@ const CatalogManager: React.FC<CatalogManagerProps> = ({
               <p className="text-xs text-slate-500 max-w-md mx-auto mt-2 mb-6 leading-relaxed">
                 Crie serviços como troca de tela, manutenção preventiva, instalação ou atendimento personalizado e anexe imagens reais para atrair mais clientes pelo WhatsApp.
               </p>
-              <button
-                type="button"
-                onClick={startNewService}
-                className="px-6 py-3.5 bg-slate-900 hover:bg-slate-800 text-white rounded-2xl font-black uppercase text-[11px] tracking-widest inline-flex items-center gap-2 cursor-pointer"
-              >
-                <Plus size={16} />
-                <span>Cadastrar Primeiro Serviço</span>
-              </button>
+              <div className="flex flex-wrap items-center justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={() =>
+                    persistSettings(
+                      { ...settings, catalogServices: DEFAULT_CATALOG_SERVICES },
+                      'Serviços padrão restaurados com imagens!'
+                    )
+                  }
+                  className="px-6 py-3.5 bg-blue-600 hover:bg-blue-700 text-white rounded-2xl font-black uppercase text-[11px] tracking-widest inline-flex items-center gap-2 cursor-pointer"
+                >
+                  <Sparkles size={16} />
+                  <span>Restaurar Serviços Padrão</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={startNewService}
+                  className="px-6 py-3.5 bg-slate-900 hover:bg-slate-800 text-white rounded-2xl font-black uppercase text-[11px] tracking-widest inline-flex items-center gap-2 cursor-pointer"
+                >
+                  <Plus size={16} />
+                  <span>Cadastrar Primeiro Serviço</span>
+                </button>
+              </div>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

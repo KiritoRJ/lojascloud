@@ -1,7 +1,7 @@
 
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { ShoppingBag, Search, X, History, ShoppingCart, Package, ArrowLeft, CheckCircle2, Eye, Loader2, Plus, Minus, Trash2, ChevronUp, ChevronDown, Receipt, Share2, Download, ScanBarcode, Lock, KeyRound, Printer, LayoutGrid, Grid, List, Rows, CreditCard, Camera, Image as ImageIcon, AlertTriangle, Sparkles, TrendingUp, ShieldAlert, ShieldCheck, MessageCircle, FileText, Send, QrCode, User as UserIcon, Banknote, Zap, RotateCcw, Tag, Keyboard } from 'lucide-react';
+import { ShoppingBag, Search, X, History, ShoppingCart, Package, ArrowLeft, CheckCircle2, Eye, Loader2, Plus, Minus, Trash2, ChevronUp, ChevronDown, Receipt, Share2, Download, ScanBarcode, Lock, KeyRound, Printer, LayoutGrid, Grid, List, Rows, CreditCard, Camera, Image as ImageIcon, AlertTriangle, Sparkles, TrendingUp, ShieldAlert, ShieldCheck, MessageCircle, FileText, Send, QrCode, User as UserIcon, Banknote, Zap, RotateCcw, RotateCw, Tag, Keyboard } from 'lucide-react';
 import html2pdf from 'html2pdf.js';
 import html2canvas from 'html2canvas';
 import { Product, Sale, AppSettings, User, NfceNfeItem, NfceNfeProductItem } from '../types';
@@ -36,7 +36,8 @@ interface Props {
   settings: AppSettings;
   onUpdateSettings: (settings: AppSettings) => Promise<void>;
   currentUser: User | null;
-  onDeleteSale: (sale: Sale) => Promise<void>;
+  onDeleteSale: (sale: Sale | Sale[]) => Promise<void>;
+  onRefreshSales?: () => Promise<void>;
   tenantId: string;
   enabledFeatures?: any;
   onSwitchProfile?: (user: User) => void;
@@ -62,6 +63,7 @@ const SalesTab: React.FC<Props> = ({
   onUpdateSettings, 
   currentUser, 
   onDeleteSale, 
+  onRefreshSales,
   tenantId, 
   enabledFeatures,
   onSwitchProfile
@@ -97,7 +99,9 @@ const SalesTab: React.FC<Props> = ({
   const [passwordInput, setPasswordInput] = useState('');
   const [verifyingPassword, setVerifyingPassword] = useState(false);
   const [authError, setAuthError] = useState(false);
-  const [selectedSaleToCancel, setSelectedSaleToCancel] = useState<Sale | null>(null);
+  const [selectedSalesToCancel, setSelectedSalesToCancel] = useState<Sale[]>([]);
+  const [isRefreshingHistory, setIsRefreshingHistory] = useState(false);
+  const [isViewingHistoryReceipt, setIsViewingHistoryReceipt] = useState(false);
 
   // Alteração de preço direto no carrinho (requer Fiscal de Vendas ou Administrador)
   const [priceEditTarget, setPriceEditTarget] = useState<{ product: Product; currentPrice: number } | null>(null);
@@ -489,8 +493,10 @@ const SalesTab: React.FC<Props> = ({
     setIsScannerOpen(false);
   };
 
-  const initiateCancelSale = (sale: Sale) => {
-    setSelectedSaleToCancel(sale);
+  const initiateCancelSale = (saleOrGroup: Sale | Sale[]) => {
+    const items = Array.isArray(saleOrGroup) ? saleOrGroup : [saleOrGroup];
+    if (items.length === 0) return;
+    setSelectedSalesToCancel(items);
     setAuthAction('cancel_sale');
     setIsAuthModalOpen(true);
     setPasswordInput('');
@@ -532,7 +538,7 @@ const SalesTab: React.FC<Props> = ({
     if (!passwordInput || !tenantId) return;
     
     // Se for cancelamento de venda, precisa ter a venda selecionada
-    if (authAction === 'cancel_sale' && !selectedSaleToCancel) return;
+    if (authAction === 'cancel_sale' && selectedSalesToCancel.length === 0) return;
     if (authAction === 'switch_user' && !pendingSwitchUser) return;
 
     setVerifyingPassword(true);
@@ -568,16 +574,17 @@ const SalesTab: React.FC<Props> = ({
           setPendingSwitchUser(null);
           setAuthAction(null);
           setPasswordInput('');
-        } else if (authAction === 'cancel_sale' && selectedSaleToCancel) {
-          setIsCancelling(selectedSaleToCancel.id);
+        } else if (authAction === 'cancel_sale' && selectedSalesToCancel.length > 0) {
+          const cancelKey = selectedSalesToCancel[0].transactionId || selectedSalesToCancel[0].id;
+          setIsCancelling(cancelKey);
           setIsAuthModalOpen(false);
           try {
-            await onDeleteSale(selectedSaleToCancel);
+            await onDeleteSale(selectedSalesToCancel.length === 1 ? selectedSalesToCancel[0] : selectedSalesToCancel);
           } catch (e: any) {
             alert(`ERRO AO CANCELAR: ${e.message}`);
           } finally {
             setIsCancelling(null);
-            setSelectedSaleToCancel(null);
+            setSelectedSalesToCancel([]);
             setAuthAction(null);
             setPasswordInput('');
           }
@@ -1041,6 +1048,7 @@ const SalesTab: React.FC<Props> = ({
       setShowCartDrawer(false);
       
       // Abre popup de confirmação para impressão na impressora e envio da nota / WhatsApp
+      setIsViewingHistoryReceipt(false);
       setShowPrintConfirmModal(true);
 
       if (openWhatsAppDirectly) {
@@ -1235,7 +1243,9 @@ const SalesTab: React.FC<Props> = ({
   };
 
   const hydrateReceiptFromSale = (sale: Sale) => {
-    const relatedSales = sales.filter(s => s.transactionId === sale.transactionId);
+    const relatedSales = sale.transactionId
+      ? sales.filter(s => !s.isDeleted && s.transactionId === sale.transactionId)
+      : [sale];
     
     // Reconstruct cart items from sales
     const items: CartItem[] = relatedSales.map(s => ({
@@ -1258,7 +1268,7 @@ const SalesTab: React.FC<Props> = ({
     setLastSaleAmount(total);
     setLastDiscount(discount);
     setLastSurcharge(surcharge);
-    setLastTransactionId(sale.transactionId || '');
+    setLastTransactionId(sale.transactionId || sale.id || '');
     setLastSaleDate(sale.date);
     setLastPaymentMethod(sale.paymentMethod || '');
     setLastSellerName(sale.sellerName || currentUser?.name || 'Sistema');
@@ -1303,24 +1313,25 @@ const SalesTab: React.FC<Props> = ({
     setEmittedFiscalNote(null);
   };
 
-  const reprintReceipt = (sale: Sale) => {
-    hydrateReceiptFromSale(sale);
-    setTimeout(() => {
-      window.print();
-    }, 500);
-  };
-
-  const openWhatsAppShareForHistorySale = (sale: Sale) => {
+  const openHistoryReceiptModal = (sale: Sale) => {
     hydrateReceiptFromSale(sale);
     setWhatsAppPhoneInput(sale.customerPhone ? formatBrazilianPhoneMask(sale.customerPhone) : '');
     setWhatsAppPhoneError(null);
     setWhatsAppShareFeedback(null);
     setAutoSavedReceiptInfo(null);
-    setShowWhatsAppPanel(true);
+    setShowWhatsAppPanel(false);
+    setIsViewingHistoryReceipt(true);
     setShowPrintConfirmModal(true);
-    setTimeout(() => {
-      whatsAppInputRef.current?.focus();
-    }, 100);
+  };
+
+  const handleRefreshHistory = async () => {
+    if (isRefreshingHistory) return;
+    setIsRefreshingHistory(true);
+    try {
+      await onRefreshSales?.();
+    } finally {
+      setTimeout(() => setIsRefreshingHistory(false), 350);
+    }
   };
 
   const categories = useMemo(() => {
@@ -1649,17 +1660,155 @@ const SalesTab: React.FC<Props> = ({
     layoutMode
   ]);
 
-  const sortedSales = useMemo(() => {
-    let filtered = [...sales];
-    if (historySearch) {
-      const lowerSearch = historySearch.toLowerCase();
-      filtered = filtered.filter(s => 
-        (s.transactionId && s.transactionId.toLowerCase().includes(lowerSearch)) ||
-        (s.productName && s.productName.toLowerCase().includes(lowerSearch))
-      );
+  const formatHistoryDateTime = (dateStr: string) => {
+    const parsed = new Date(dateStr);
+    if (isNaN(parsed.getTime())) return dateStr;
+    const dd = String(parsed.getDate()).padStart(2, '0');
+    const mm = String(parsed.getMonth() + 1).padStart(2, '0');
+    const yyyy = parsed.getFullYear();
+    const hh = String(parsed.getHours()).padStart(2, '0');
+    const min = String(parsed.getMinutes()).padStart(2, '0');
+    return `${dd}/${mm}/${yyyy} ${hh}:${min}`;
+  };
+
+  // Filtra estritamente apenas as vendas realizadas pelo usuário atualmente logado
+  const currentUserSales = useMemo(() => {
+    const activeSales = sales.filter(s => !s.isDeleted);
+    if (!currentUser) return [];
+
+    const norm = (v?: string | null) => (v || '').trim().toLowerCase();
+    const currentIds = new Set<string>();
+    const currentNames = new Set<string>();
+    const knownOtherIds = new Set<string>();
+
+    const addId = (set: Set<string>, v?: string | null) => {
+      const clean = (v || '').trim();
+      if (clean) set.add(clean);
+    };
+
+    addId(currentIds, currentUser.id);
+    addId(currentIds, (currentUser as any).userId);
+    if (norm(currentUser.name)) currentNames.add(norm(currentUser.name));
+
+    const linkedEmployeeIds = new Set<string>();
+    teamEmployees.forEach((emp: any) => {
+      const matchesCurrent =
+        (emp.id && currentIds.has(String(emp.id).trim())) ||
+        (emp.userId && currentIds.has(String(emp.userId).trim())) ||
+        (norm(emp.name) && currentNames.has(norm(emp.name)));
+
+      if (matchesCurrent) {
+        addId(currentIds, emp.id);
+        addId(currentIds, emp.userId);
+        addId(linkedEmployeeIds, emp.id);
+        addId(linkedEmployeeIds, emp.userId);
+        if (norm(emp.name)) currentNames.add(norm(emp.name));
+      } else {
+        addId(knownOtherIds, emp.id);
+        addId(knownOtherIds, emp.userId);
+      }
+    });
+
+    if (currentUser.role === 'admin') {
+      addId(currentIds, 'admin');
+      addId(currentIds, 'admin_master');
+      addId(currentIds, tenantId);
+      settings?.users?.forEach((u) => {
+        if (u.role === 'admin') {
+          addId(currentIds, u.id);
+          if (norm(u.name)) currentNames.add(norm(u.name));
+        } else if (!currentIds.has(u.id) && !currentNames.has(norm(u.name))) {
+          addId(knownOtherIds, u.id);
+        }
+      });
+    } else {
+      settings?.users?.forEach((u) => {
+        if (u.id !== currentUser.id && !linkedEmployeeIds.has(u.id) && !currentNames.has(norm(u.name))) {
+          addId(knownOtherIds, u.id);
+        }
+      });
     }
+
+    return activeSales.filter((sale) => {
+      const sid = (sale.sellerId || '').trim();
+      const sname = norm(sale.sellerName);
+
+      if (sid) {
+        if (currentIds.has(sid)) return true;
+        if (knownOtherIds.has(sid)) return false;
+      }
+
+      if (sname && currentNames.has(sname)) {
+        return true;
+      }
+
+      return false;
+    });
+  }, [sales, currentUser, teamEmployees, settings?.users, tenantId]);
+
+  const filteredHistoryGroups = useMemo(() => {
+    const groupsMap = new Map<string, {
+      key: string;
+      cupomCode: string;
+      date: string;
+      items: Sale[];
+      primarySale: Sale;
+      itemTitle: string;
+      paymentMethod: string;
+      totalFinalPrice: number;
+      formattedDate: string;
+    }>();
+
+    currentUserSales.forEach((sale) => {
+      const key = (sale.transactionId && sale.transactionId.trim()) ? sale.transactionId.trim() : sale.id;
+      const existing = groupsMap.get(key);
+      if (existing) {
+        existing.items.push(sale);
+        existing.totalFinalPrice += sale.finalPrice || 0;
+      } else {
+        groupsMap.set(key, {
+          key,
+          cupomCode: (sale.transactionId && sale.transactionId.trim()) || sale.id,
+          date: sale.date,
+          items: [sale],
+          primarySale: sale,
+          itemTitle: sale.productName || 'Item sem nome',
+          paymentMethod: sale.paymentMethod || 'Dinheiro',
+          totalFinalPrice: sale.finalPrice || 0,
+          formattedDate: formatHistoryDateTime(sale.date)
+        });
+      }
+    });
+
+    const groups = Array.from(groupsMap.values()).map((group) => {
+      const firstItemName = group.items[0]?.productName || 'Item sem nome';
+      const extraCount = group.items.length - 1;
+      return {
+        ...group,
+        itemTitle: extraCount > 0 ? `${firstItemName} (+${extraCount} ${extraCount === 1 ? 'item' : 'itens'})` : firstItemName
+      };
+    });
+
+    const q = historySearch.trim().toLowerCase();
+    const filtered = q
+      ? groups.filter((group) =>
+          group.cupomCode.toLowerCase().includes(q) ||
+          group.formattedDate.toLowerCase().includes(q) ||
+          group.paymentMethod.toLowerCase().includes(q) ||
+          group.items.some((item) => (item.productName || '').toLowerCase().includes(q))
+        )
+      : groups;
+
     return filtered.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-  }, [sales, historySearch]);
+  }, [currentUserSales, historySearch]);
+
+  const totalHistoryRevenue = useMemo(() => {
+    return filteredHistoryGroups.reduce((acc, g) => acc + g.totalFinalPrice, 0);
+  }, [filteredHistoryGroups]);
+
+  const storeDisplayLabel = useMemo(() => {
+    return (settings.storeTradeName || settings.storeName || '').trim();
+  }, [settings.storeTradeName, settings.storeName]);
 
   return (
     <div className={`w-full min-h-0 ${
@@ -1668,64 +1817,138 @@ const SalesTab: React.FC<Props> = ({
         : 'flex-1 min-h-0 h-full flex flex-col overflow-hidden'
     }`}>
       {showHistory ? (
-        <div className="flex-1 min-h-0 overflow-y-auto space-y-4 p-2 custom-scrollbar animate-in fade-in slide-in-from-right duration-300">
-           <div className="flex items-center gap-3">
-            <button onClick={() => setShowHistory(false)} className="p-2 bg-slate-100 rounded-full"><ArrowLeft size={20} /></button>
-            <h2 className="text-xl font-black text-slate-800 uppercase tracking-tighter">Histórico de Vendas</h2>
-          </div>
-          
-          <div className="bg-white p-2 rounded-2xl border border-slate-100 flex items-center gap-2 shadow-sm focus-within:border-blue-500 focus-within:ring-4 focus-within:ring-blue-500/10 transition-all">
-            <Search className="text-slate-400 ml-2" size={20} />
-            <input 
-              type="text" 
-              placeholder="Buscar por número do pedido ou produto..." 
-              value={historySearch}
-              onChange={e => setHistorySearch(e.target.value)}
-              className="w-full bg-transparent border-none outline-none p-2 text-sm font-medium text-slate-700 placeholder:text-slate-400"
-            />
-            {historySearch && (
-              <button onClick={() => setHistorySearch('')} className="p-2 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-100 transition-colors">
-                <X size={16} />
-              </button>
-            )}
-          </div>
-
-          <div className="grid gap-2">
-            {sortedSales.map(sale => (
-              <div 
-                key={sale.id} 
-                onClick={() => reprintReceipt(sale)}
-                className="bg-white p-4 border border-slate-100 rounded-2xl flex justify-between items-center shadow-sm cursor-pointer active:scale-[0.98] transition-all hover:bg-slate-50 group"
+        <div className="flex-1 min-h-0 flex flex-col bg-[#F3F6FA] -m-3 sm:-m-5 overflow-hidden animate-in fade-in duration-200">
+          {/* Header Superior Branco */}
+          <header className="bg-white border-b border-slate-200/70 px-3 sm:px-6 h-14 flex items-center justify-between shrink-0">
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                type="button"
+                onClick={() => setShowHistory(false)}
+                className="p-2 -ml-1 text-slate-800 hover:bg-slate-100 rounded-full active:scale-95 transition-all cursor-pointer"
+                title="Voltar para vendas"
               >
-                <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 bg-emerald-50 text-emerald-500 rounded-lg flex items-center justify-center shrink-0 group-hover:bg-emerald-100 transition-colors">
-                    <ShoppingBag size={16} />
-                  </div>
-                  <div>
-                    <p className="text-xs font-black uppercase text-slate-800">{sale.productName}</p>
-                    <p className="text-[9px] text-slate-400 font-bold uppercase tracking-widest">Pedido {sale.transactionId} • {formatDate(sale.date)} • {sale.paymentMethod}</p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
-                  <p className="font-black text-emerald-600 text-sm">{formatCurrency(sale.finalPrice)}</p>
+                <ArrowLeft size={21} strokeWidth={2.2} />
+              </button>
+              <h2 className="text-[19px] font-medium text-slate-900 tracking-tight truncate">
+                Histórico de vendas
+              </h2>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleRefreshHistory}
+              disabled={isRefreshingHistory}
+              className="p-2 -mr-1 text-slate-800 hover:bg-slate-100 rounded-full active:scale-95 transition-all cursor-pointer disabled:opacity-60"
+              title="Atualizar vendas"
+            >
+              <RotateCw size={20} strokeWidth={2.2} className={isRefreshingHistory ? 'animate-spin' : ''} />
+            </button>
+          </header>
+
+          {/* Conteúdo Centralizado Responsivo (Mobile + Desktop) */}
+          <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar">
+            <div className="max-w-3xl w-full mx-auto px-3.5 sm:px-6 py-3.5 pb-24 space-y-3">
+              {/* Barra de Busca */}
+              <div className="bg-white rounded-2xl border border-slate-200/60 shadow-[0_1px_3px_rgba(15,23,42,0.04)] px-3.5 py-2.5 flex items-center gap-2.5 focus-within:border-slate-300 focus-within:ring-2 focus-within:ring-slate-900/5 transition-all">
+                <Search className="text-slate-400 shrink-0" size={18} strokeWidth={2} />
+                <input
+                  type="text"
+                  placeholder="Buscar por data, nº do cupom ou item"
+                  value={historySearch}
+                  onChange={e => setHistorySearch(e.target.value)}
+                  className="w-full bg-transparent border-none outline-none py-0.5 text-[14px] text-slate-800 placeholder:text-slate-400"
+                />
+                {historySearch && (
                   <button
                     type="button"
-                    onClick={() => openWhatsAppShareForHistorySale(sale)}
-                    className="p-2 text-emerald-600 hover:bg-emerald-50 bg-slate-50 rounded-xl active:scale-90 transition-colors cursor-pointer"
-                    title="Baixar e Compartilhar Comprovante no WhatsApp"
+                    onClick={() => setHistorySearch('')}
+                    className="p-1 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-100 transition-colors shrink-0 cursor-pointer"
                   >
-                    <MessageCircle size={14} />
+                    <X size={16} />
                   </button>
-                  <button 
-                    onClick={() => initiateCancelSale(sale)}
-                    disabled={isCancelling === sale.id}
-                    className="p-2 text-slate-300 hover:text-red-500 bg-slate-50 rounded-xl active:scale-90 disabled:opacity-50"
-                  >
-                    {isCancelling === sale.id ? <Loader2 className="animate-spin" size={14} /> : <Trash2 size={14} />}
-                  </button>
-                </div>
+                )}
               </div>
-            ))}
+
+              {/* Resumo de Quantidade & Valor Total */}
+              <div className="bg-white rounded-2xl border border-slate-200/60 shadow-[0_1px_3px_rgba(15,23,42,0.04)] px-4 py-3 flex items-center justify-between gap-3">
+                <span className="text-[13px] font-medium text-slate-500">
+                  {filteredHistoryGroups.length} venda(s)
+                </span>
+                <span className="text-[15px] font-bold text-slate-900 tabular-nums">
+                  {formatCurrency(totalHistoryRevenue)}
+                </span>
+              </div>
+
+              {/* Lista de Cards de Venda */}
+              {filteredHistoryGroups.length === 0 ? (
+                <div className="bg-white rounded-2xl border border-slate-200/60 shadow-[0_1px_3px_rgba(15,23,42,0.04)] py-12 px-6 text-center flex flex-col items-center gap-2">
+                  <div className="w-11 h-11 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mb-1">
+                    <Receipt size={20} />
+                  </div>
+                  <p className="text-sm font-semibold text-slate-700">
+                    Nenhuma venda encontrada
+                  </p>
+                  <p className="text-xs text-slate-400 max-w-xs">
+                    {historySearch.trim()
+                      ? 'Nenhum cupom encontrado para essa busca.'
+                      : `Ainda não há vendas registradas para ${currentUser?.name || 'este usuário'}.`}
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {filteredHistoryGroups.map((group) => (
+                    <div
+                      key={group.key}
+                      onClick={() => openHistoryReceiptModal(group.primarySale)}
+                      className="bg-white rounded-2xl border border-slate-200/60 shadow-[0_1px_4px_rgba(15,23,42,0.04)] px-4 py-3.5 cursor-pointer hover:border-slate-300/80 active:scale-[0.99] transition-all"
+                    >
+                      {/* Linha Superior: Badge CUPOM + Data/Hora */}
+                      <div className="flex items-center justify-between gap-2 mb-2">
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-md bg-[#F1F5F9] text-slate-600 text-[11px] font-bold uppercase tracking-wide">
+                          CUPOM {group.cupomCode}
+                        </span>
+                        <span className="text-[12px] font-medium text-slate-400 tabular-nums shrink-0">
+                          {group.formattedDate}
+                        </span>
+                      </div>
+
+                      {/* Linha Principal: Info à esquerda + Lixeira vermelha à direita */}
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <p className="text-[15px] font-bold text-slate-900 truncate leading-snug">
+                            {group.itemTitle}
+                          </p>
+                          <p className="text-[12.5px] text-slate-500 truncate leading-snug">
+                            {group.paymentMethod}
+                            {storeDisplayLabel ? ` • ${storeDisplayLabel}` : ''}
+                          </p>
+                          <p className="text-[15px] font-extrabold text-[#16A34A] tabular-nums pt-0.5 leading-snug">
+                            {formatCurrency(group.totalFinalPrice)}
+                          </p>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            initiateCancelSale(group.items);
+                          }}
+                          disabled={isCancelling === group.key}
+                          className="p-2 text-red-500 hover:bg-red-50 rounded-xl active:scale-90 transition-all shrink-0 disabled:opacity-50 cursor-pointer"
+                          title="Cancelar venda"
+                        >
+                          {isCancelling === group.key ? (
+                            <Loader2 className="animate-spin text-red-500" size={19} />
+                          ) : (
+                            <Trash2 size={19} strokeWidth={2} />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       ) : (
@@ -2691,7 +2914,7 @@ const SalesTab: React.FC<Props> = ({
                    onClick={() => { 
                      setIsAuthModalOpen(false); 
                      setPasswordInput(''); 
-                     setSelectedSaleToCancel(null); 
+                     setSelectedSalesToCancel([]); 
                      setPendingSwitchUser(null);
                      setAuthAction(null); 
                    }} 
@@ -2821,17 +3044,23 @@ const SalesTab: React.FC<Props> = ({
 
             <div className="inline-flex items-center gap-1.5 bg-emerald-100 text-emerald-800 px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-wider mb-2">
               <CheckCircle2 size={12} />
-              Venda Finalizada com Sucesso!
+              {isViewingHistoryReceipt ? 'Comprovante da Venda' : 'Venda Finalizada com Sucesso!'}
             </div>
 
             <h3 className="font-black text-slate-800 uppercase text-sm mb-1 tracking-tight">
-              {emittedFiscalNote ? 'Nota Fiscal NFC-e Emitida!' : 'Imprimir Comprovante?'}
+              {emittedFiscalNote
+                ? 'Nota Fiscal NFC-e Emitida!'
+                : isViewingHistoryReceipt
+                  ? 'Cupom Selecionado'
+                  : 'Imprimir Comprovante?'}
             </h3>
             
             <p className="text-[10px] text-slate-500 font-medium leading-relaxed mb-4 max-w-[320px]">
               {emittedFiscalNote 
                 ? `Nota fiscal NFC-e Nº ${emittedFiscalNote.number} autorizada pela SEFAZ. Você pode imprimir o DANFE ou enviar direto ao cliente.`
-                : `Deseja imprimir o cupom de venda agora na impressora térmica (${settings.printerSize || 58}mm)?`}
+                : isViewingHistoryReceipt
+                  ? 'Imprima na impressora térmica, baixe ou envie este comprovante pelo WhatsApp.'
+                  : `Deseja imprimir o cupom de venda agora na impressora térmica (${settings.printerSize || 58}mm)?`}
             </p>
 
             {lastSaleAmount > 0 && (

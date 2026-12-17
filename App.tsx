@@ -1654,23 +1654,43 @@ const App: React.FC = () => {
     }
   };
 
-  const removeSale = async (sale: Sale) => {
+  const removeSale = async (saleOrSales: Sale | Sale[]) => {
     if (!session?.tenantId) return;
-    const updatedSales = sales.map(s => s.id === sale.id ? { ...s, isDeleted: true } : s);
+    const toDelete = Array.isArray(saleOrSales) ? saleOrSales : [saleOrSales];
+    if (toDelete.length === 0) return;
+
+    const deleteIds = new Set(toDelete.map(s => s.id));
+    const updatedSales = sales.map(s => (deleteIds.has(s.id) ? { ...s, isDeleted: true } : s));
     setSales(updatedSales);
+
+    const qtyByProduct = new Map<string, number>();
+    toDelete.forEach(s => {
+      qtyByProduct.set(s.productId, (qtyByProduct.get(s.productId) || 0) + Number(s.quantity || 0));
+    });
+
+    const touchedProducts: Product[] = [];
     const updatedProducts = products.map(p => {
-      if (p.id === sale.productId) {
-        return { ...p, quantity: p.quantity + sale.quantity };
+      const addQty = qtyByProduct.get(p.id);
+      if (addQty) {
+        const nextP = { ...p, quantity: p.quantity + addQty };
+        touchedProducts.push(nextP);
+        return nextP;
       }
       return p;
     });
     setProducts(updatedProducts);
-    
+
     await Promise.all([
-      OfflineSync.deleteSale(session.tenantId, sale.id),
-      OnlineDB.cancelCommission(sale.id, 'sale'),
-      ...updatedProducts.map(p => OfflineSync.saveProduct(session.tenantId!, p))
+      ...toDelete.map(s => OfflineSync.deleteSale(session.tenantId!, s.id)),
+      ...toDelete.map(s => OnlineDB.cancelCommission(s.id, 'sale')),
+      ...touchedProducts.map(p => OfflineSync.saveProduct(session.tenantId!, p))
     ]);
+  };
+
+  const refreshSales = async () => {
+    if (!session?.tenantId) return;
+    const res = await OfflineSync.pullSales(session.tenantId);
+    if (res) setSales(res);
   };
 
   const saveTransactions = async (newTransactions: Transaction[]) => {
@@ -2441,6 +2461,7 @@ const App: React.FC = () => {
               onUpdateSettings={saveSettings} 
               currentUser={currentUser} 
               onDeleteSale={removeSale} 
+              onRefreshSales={refreshSales}
               tenantId={session.tenantId || ''} 
               enabledFeatures={session?.enabledFeatures} 
               onSwitchProfile={handleSwitchProfile}

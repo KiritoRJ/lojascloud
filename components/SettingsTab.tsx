@@ -1,7 +1,7 @@
 
 import React, { useState, useMemo, useEffect } from 'react';
 import bcrypt from 'bcryptjs';
-import { Image as ImageIcon, Camera, FileText, Palette, MoveHorizontal, MoreVertical, ArrowLeft, ArrowRight, Check, Layout, Pipette, X, AlertCircle, Users, Shield, ShieldAlert, UserPlus, Trash2, User as UserIcon, Loader2, Lock, MapPin, Phone, KeyRound, Briefcase, Smartphone, Download, Upload, LogOut, Bell, Package, DollarSign, Percent, Save, Edit2, ChevronRight, ChevronDown, Sparkles, Zap, Plus, Store, Key, Building, CreditCard, GitBranch, RefreshCw, ScanBarcode } from 'lucide-react';
+import { Image as ImageIcon, Camera, FileText, Palette, MoveHorizontal, MoreVertical, ArrowLeft, ArrowRight, Check, Layout, Pipette, X, AlertCircle, Users, Shield, ShieldAlert, UserPlus, Trash2, User as UserIcon, Loader2, Lock, MapPin, Phone, KeyRound, Briefcase, Smartphone, Download, Upload, LogOut, Bell, Package, DollarSign, Percent, Save, Edit2, ChevronRight, ChevronDown, Sparkles, Zap, Plus, Store, Key, Building, CreditCard, GitBranch, RefreshCw, ScanBarcode, FileCheck2 } from 'lucide-react';
 import { AppSettings, User, ServiceOrder, Product, Sale, Transaction, Employee, Customer } from '../types';
 import { BRAZIL_STATES } from '../utils/taxProfiles';
 import { OnlineDB } from '../utils/api';
@@ -15,6 +15,7 @@ import AdbVirusCleaner from './AdbVirusCleaner';
 import NfseManager from './NfseManager';
 import NfceNfeManager from './nfce/NfceNfeManager';
 import { BusinessCardSettingsView } from './businessCard/BusinessCardSettingsView';
+import QuickQuoteTab from './QuickQuoteTab';
 import { ConnectionStatusTag, ConnectionStatusDetailModal } from './DatabaseOfflineAlert';
 import { AICreditsModal } from './AICreditsModal';
 
@@ -95,9 +96,12 @@ const SettingsTab: React.FC<Props> = ({
     }
   };
 
-  const [view, setView] = useState<'main' | 'print' | 'theme' | 'users' | 'backup' | 'catalog' | 'notifications' | 'subscription' | 'suppliers' | 'adb-cleaner' | 'nfse' | 'nfce' | 'business_card'>(() => {
+  const [view, setView] = useState<'main' | 'print' | 'theme' | 'users' | 'backup' | 'catalog' | 'notifications' | 'subscription' | 'suppliers' | 'adb-cleaner' | 'nfse' | 'nfce' | 'business_card' | 'quick_quote'>(() => {
     try {
       const params = new URLSearchParams(window.location.search);
+      if (params.get('view') === 'orcamento-rapido' || params.get('view') === 'quick_quote' || window.location.hash.includes('orcamento-rapido')) {
+        return 'quick_quote';
+      }
       if (params.get('view') === 'cartao' || params.get('view') === 'business_card' || window.location.hash.includes('cartao')) {
         return 'business_card';
       }
@@ -2343,6 +2347,20 @@ const SettingsTab: React.FC<Props> = ({
     );
   }
 
+  if (view === 'quick_quote') {
+    return (
+      <QuickQuoteTab
+        orders={serviceOrders}
+        customers={customers}
+        settings={settings}
+        currentUser={currentUser}
+        tenantId={tenantId || ''}
+        enabledFeatures={enabledFeatures}
+        onBack={() => setView('main')}
+      />
+    );
+  }
+
   if (view === 'adb-cleaner') {
     return <AdbVirusCleaner onBack={() => setView('main')} />;
   }
@@ -2389,6 +2407,16 @@ const SettingsTab: React.FC<Props> = ({
                       <Smartphone size={15} /> Instalar Aplicativo
                     </button>
                   )}
+                  <button 
+                    onClick={() => { setView('quick_quote'); setShowMenu(false); }} 
+                    className="w-full flex items-center justify-between px-4 py-3 text-[10px] font-black hover:bg-orange-50/70 transition-colors uppercase tracking-widest text-left text-slate-800 cursor-pointer"
+                  >
+                    <div className="flex items-center gap-3">
+                      <FileCheck2 size={15} className="text-orange-600" />
+                      <span>Orçamento Rápido</span>
+                    </div>
+                    <span className="text-[8px] font-black uppercase px-2 py-0.5 rounded-full bg-orange-500/15 text-orange-700">PNG • Zap</span>
+                  </button>
                   <button 
                     onClick={() => { setView('business_card'); setShowMenu(false); }} 
                     className="w-full flex items-center justify-between px-4 py-3 text-[10px] font-black hover:bg-amber-50/70 transition-colors uppercase tracking-widest text-left text-slate-800 cursor-pointer"
@@ -2525,6 +2553,19 @@ const SettingsTab: React.FC<Props> = ({
           <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Módulos & Ferramentas</span>
         </div>
         <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+          {enabledFeatures?.osTab !== false && (
+            <button
+              type="button"
+              onClick={() => setView('quick_quote')}
+              className="bg-white hover:bg-orange-50/50 p-2.5 rounded-2xl border border-slate-100 shadow-xs flex flex-col items-center justify-center text-center gap-1.5 active:scale-95 transition-all cursor-pointer"
+            >
+              <div className="w-8 h-8 rounded-xl bg-orange-50 text-orange-600 flex items-center justify-center">
+                <FileCheck2 size={16} />
+              </div>
+              <span className="text-[9px] font-black text-slate-700 uppercase leading-tight">Orçamento</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setView('business_card')}

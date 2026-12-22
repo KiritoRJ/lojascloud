@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1200" y2="630" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="55%" stop-color="#1e293b"/>
+      <stop offset="100%" stop-color="#1e3a8a"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#3b82f6"/>
+      <stop offset="100%" stop-color="#10b981"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="630" fill="url(#bg)"/>
+  <circle cx="1050" cy="110" r="240" fill="#2563eb" fill-opacity="0.16"/>
+  <circle cx="140" cy="540" r="210" fill="#10b981" fill-opacity="0.12"/>
+
+  <!-- Badge -->
+  <rect x="84" y="84" width="320" height="44" rx="22" fill="#2563eb" fill-opacity="0.22" stroke="#60a5fa" stroke-opacity="0.45"/>
+  <circle cx="112" cy="106" r="6" fill="#34d399"/>
+  <text x="132" y="112" fill="#e2e8f0" font-family="Inter, Arial, sans-serif" font-size="18" font-weight="800" letter-spacing="1.5">SISTEMA 100% NA NUVEM</text>
+
+  <!-- Main Title -->
+  <text x="84" y="218" fill="#ffffff" font-family="Inter, Arial, sans-serif" font-size="68" font-weight="900" letter-spacing="-1.5">LOJAS CLOUD</text>
+  <text x="84" y="286" fill="#60a5fa" font-family="Inter, Arial, sans-serif" font-size="38" font-weight="800">Gestão Completa para sua Loja</text>
+
+  <!-- Subtitle -->
+  <text x="84" y="346" fill="#cbd5e1" font-family="Inter, Arial, sans-serif" font-size="26" font-weight="500">Assistência Técnica (O.S.) e Lojas Varejistas (PDV)</text>
+
+  <!-- Feature Pills -->
+  <rect x="84" y="405" width="235" height="58" rx="14" fill="#ffffff" fill-opacity="0.08" stroke="#ffffff" stroke-opacity="0.15"/>
+  <text x="110" y="441" fill="#ffffff" font-family="Inter, Arial, sans-serif" font-size="21" font-weight="700">Ordem de Serviço</text>
+
+  <rect x="339" y="405" width="205" height="58" rx="14" fill="#ffffff" fill-opacity="0.08" stroke="#ffffff" stroke-opacity="0.15"/>
+  <text x="366" y="441" fill="#ffffff" font-family="Inter, Arial, sans-serif" font-size="21" font-weight="700">PDV &amp; Estoque</text>
+
+  <rect x="564" y="405" width="215" height="58" rx="14" fill="#ffffff" fill-opacity="0.08" stroke="#ffffff" stroke-opacity="0.15"/>
+  <text x="594" y="441" fill="#ffffff" font-family="Inter, Arial, sans-serif" font-size="21" font-weight="700">NFC-e &amp; NF-e</text>
+
+  <rect x="799" y="405" width="215" height="58" rx="14" fill="#ffffff" fill-opacity="0.08" stroke="#ffffff" stroke-opacity="0.15"/>
+  <text x="846" y="441" fill="#ffffff" font-family="Inter, Arial, sans-serif" font-size="21" font-weight="700">Financeiro</text>
+
+  <!-- CTA Footer -->
+  <rect x="84" y="505" width="380" height="56" rx="16" fill="url(#accent)"/>
+  <text x="122" y="541" fill="#ffffff" font-family="Inter, Arial, sans-serif" font-size="22" font-weight="900" letter-spacing="0.5">TESTE GRÁTIS POR 7 DIAS</text>
+  <text x="494" y="541" fill="#94a3b8" font-family="Inter, Arial, sans-serif" font-size="20" font-weight="600">PC, Notebook, Tablet e Celular</text>
+</svg>

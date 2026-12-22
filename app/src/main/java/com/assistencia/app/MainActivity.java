@@ -63,6 +63,16 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothDevice;
+import android.bluetooth.BluetoothManager;
+import android.bluetooth.BluetoothSocket;
+import android.content.Context;
+import org.json.JSONArray;
+import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -81,6 +91,12 @@ public class MainActivity extends AppCompatActivity {
     private static final int INPUT_FILE_REQUEST_CODE = 1;
     private static final int PERMISSION_REQUEST_CODE = 1001;
     private final ExecutorService updateExecutor = Executors.newSingleThreadExecutor();
+    private static final UUID SPP_UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB");
+    private final Object btLock = new Object();
+    private BluetoothSocket btSocket = null;
+    private OutputStream btOutputStream = null;
+    private String btConnectedName = null;
+    private String btConnectedAddress = null;
 
     @SuppressLint({"SetJavaScriptEnabled", "JavascriptInterface"})
     @Override
@@ -989,6 +1005,331 @@ public class MainActivity extends AppCompatActivity {
                 }
             });
         }
+
+        @JavascriptInterface
+        public boolean isBluetoothPrinterSupported() {
+            return getBluetoothAdapterSafe() != null;
+        }
+
+        @JavascriptInterface
+        public String getPairedBluetoothDevices() {
+            JSONObject resp = new JSONObject();
+            JSONArray devicesArr = new JSONArray();
+            try {
+                BluetoothAdapter adapter = getBluetoothAdapterSafe();
+                if (adapter == null) {
+                    resp.put("ok", false);
+                    resp.put("error", "Bluetooth indisponível neste aparelho.");
+                    resp.put("devices", devicesArr);
+                    return resp.toString();
+                }
+                if (!hasBluetoothConnectPermission()) {
+                    requestBluetoothPermissionsIfNeeded();
+                    resp.put("ok", false);
+                    resp.put("error", "Permissão de Bluetooth necessária. Aceite a permissão e tente novamente.");
+                    resp.put("devices", devicesArr);
+                    return resp.toString();
+                }
+                if (!adapter.isEnabled()) {
+                    resp.put("ok", false);
+                    resp.put("error", "Ative o Bluetooth do celular para listar a impressora MPT23086.");
+                    resp.put("devices", devicesArr);
+                    return resp.toString();
+                }
+                @SuppressLint("MissingPermission")
+                Set<BluetoothDevice> bonded = adapter.getBondedDevices();
+                if (bonded != null) {
+                    for (BluetoothDevice d : bonded) {
+                        @SuppressLint("MissingPermission")
+                        String dName = d.getName();
+                        JSONObject item = new JSONObject();
+                        item.put("name", dName != null ? dName : "Dispositivo Bluetooth");
+                        item.put("address", d.getAddress());
+                        devicesArr.put(item);
+                    }
+                }
+                resp.put("ok", true);
+                resp.put("devices", devicesArr);
+                return resp.toString();
+            } catch (Exception e) {
+                try {
+                    resp.put("ok", false);
+                    resp.put("error", e.getMessage() != null ? e.getMessage() : "Erro ao listar dispositivos Bluetooth.");
+                    resp.put("devices", devicesArr);
+                } catch (Exception ignored) {}
+                return resp.toString();
+            }
+        }
+
+        @JavascriptInterface
+        public String connectBluetoothPrinter(String addressOrName) {
+            JSONObject resp = new JSONObject();
+            synchronized (btLock) {
+                try {
+                    BluetoothAdapter adapter = getBluetoothAdapterSafe();
+                    if (adapter == null) {
+                        resp.put("ok", false);
+                        resp.put("error", "Bluetooth indisponível neste aparelho.");
+                        return resp.toString();
+                    }
+                    if (!hasBluetoothConnectPermission()) {
+                        requestBluetoothPermissionsIfNeeded();
+                        resp.put("ok", false);
+                        resp.put("error", "Permissão de Bluetooth necessária. Aceite a solicitação e toque em Conectar novamente.");
+                        return resp.toString();
+                    }
+                    if (!adapter.isEnabled()) {
+                        resp.put("ok", false);
+                        resp.put("error", "Ative o Bluetooth do aparelho antes de conectar.");
+                        return resp.toString();
+                    }
+
+                    BluetoothDevice targetDevice = findPairedPrinterDevice(adapter, addressOrName);
+                    if (targetDevice == null) {
+                        resp.put("ok", false);
+                        resp.put("error", "Impressora \"" + (addressOrName != null ? addressOrName : "MPT23086") + "\" não encontrada nos pareados. Pareie no Bluetooth do Android (PIN 0000 ou 1234).");
+                        return resp.toString();
+                    }
+
+                    @SuppressLint("MissingPermission")
+                    String targetName = targetDevice.getName();
+                    String targetAddr = targetDevice.getAddress();
+
+                    // Reaproveita conexão ativa com o mesmo aparelho
+                    if (btSocket != null && btSocket.isConnected() && btOutputStream != null && targetAddr.equalsIgnoreCase(btConnectedAddress)) {
+                        resp.put("ok", true);
+                        resp.put("name", targetName != null ? targetName : btConnectedName);
+                        resp.put("address", targetAddr);
+                        return resp.toString();
+                    }
+
+                    closeBluetoothSocketInternal();
+
+                    try {
+                        @SuppressLint("MissingPermission")
+                        boolean ignored = adapter.cancelDiscovery();
+                    } catch (Throwable ignored) {}
+
+                    BluetoothSocket socket = null;
+                    Exception lastEx = null;
+                    try {
+                        @SuppressLint("MissingPermission")
+                        BluetoothSocket standardSocket = targetDevice.createRfcommSocketToServiceRecord(SPP_UUID);
+                        standardSocket.connect();
+                        socket = standardSocket;
+                    } catch (Exception e1) {
+                        lastEx = e1;
+                        try {
+                            // Fallback via reflexão (comum em clones MPT-2 / GZP firmware 6020)
+                            @SuppressLint("MissingPermission")
+                            BluetoothSocket fallbackSocket = (BluetoothSocket) targetDevice.getClass()
+                                .getMethod("createRfcommSocket", int.class)
+                                .invoke(targetDevice, 1);
+                            if (fallbackSocket != null) {
+                                fallbackSocket.connect();
+                                socket = fallbackSocket;
+                            }
+                        } catch (Exception e2) {
+                            lastEx = e2;
+                        }
+                    }
+
+                    if (socket == null || !socket.isConnected()) {
+                        String msg = lastEx != null && lastEx.getMessage() != null ? lastEx.getMessage() : "Falha ao abrir canal SPP.";
+                        resp.put("ok", false);
+                        resp.put("error", "Não foi possível conectar em " + (targetName != null ? targetName : targetAddr) + ": " + msg);
+                        return resp.toString();
+                    }
+
+                    btSocket = socket;
+                    btOutputStream = socket.getOutputStream();
+                    btConnectedName = targetName != null ? targetName : "MPT-11_3086";
+                    btConnectedAddress = targetAddr;
+
+                    resp.put("ok", true);
+                    resp.put("name", btConnectedName);
+                    resp.put("address", btConnectedAddress);
+                    return resp.toString();
+                } catch (Exception e) {
+                    closeBluetoothSocketInternal();
+                    try {
+                        resp.put("ok", false);
+                        resp.put("error", e.getMessage() != null ? e.getMessage() : "Erro ao conectar na impressora Bluetooth.");
+                    } catch (Exception ignored) {}
+                    return resp.toString();
+                }
+            }
+        }
+
+        @JavascriptInterface
+        public String printEscPosBase64(String base64Payload) {
+            JSONObject resp = new JSONObject();
+            synchronized (btLock) {
+                try {
+                    if (btSocket == null || !btSocket.isConnected() || btOutputStream == null) {
+                        resp.put("ok", false);
+                        resp.put("error", "Impressora Bluetooth não conectada.");
+                        return resp.toString();
+                    }
+                    if (base64Payload == null || base64Payload.isEmpty()) {
+                        resp.put("ok", false);
+                        resp.put("error", "Conteúdo de impressão vazio.");
+                        return resp.toString();
+                    }
+                    byte[] data = Base64.decode(base64Payload, Base64.DEFAULT);
+                    // Envio em blocos de 256 bytes para estabilidade no buffer da MPT-2-GZP v6020
+                    int chunk = 256;
+                    for (int i = 0; i < data.length; i += chunk) {
+                        int len = Math.min(chunk, data.length - i);
+                        btOutputStream.write(data, i, len);
+                        btOutputStream.flush();
+                        if (i + chunk < data.length) {
+                            try { Thread.sleep(15); } catch (InterruptedException ignored) {}
+                        }
+                    }
+                    resp.put("ok", true);
+                    resp.put("bytes", data.length);
+                    return resp.toString();
+                } catch (Exception e) {
+                    closeBluetoothSocketInternal();
+                    try {
+                        resp.put("ok", false);
+                        resp.put("error", "Falha ao enviar para a impressora: " + (e.getMessage() != null ? e.getMessage() : "erro de escrita"));
+                    } catch (Exception ignored) {}
+                    return resp.toString();
+                }
+            }
+        }
+
+        @JavascriptInterface
+        public String getBluetoothPrinterStatus() {
+            JSONObject resp = new JSONObject();
+            synchronized (btLock) {
+                try {
+                    boolean connected = btSocket != null && btSocket.isConnected() && btOutputStream != null;
+                    resp.put("connected", connected);
+                    resp.put("name", connected && btConnectedName != null ? btConnectedName : "");
+                    resp.put("address", connected && btConnectedAddress != null ? btConnectedAddress : "");
+                } catch (Exception ignored) {}
+                return resp.toString();
+            }
+        }
+
+        @JavascriptInterface
+        public void disconnectBluetoothPrinter() {
+            synchronized (btLock) {
+                closeBluetoothSocketInternal();
+            }
+        }
+
+        @JavascriptInterface
+        public void openBluetoothSettings() {
+            runOnUiThread(() -> {
+                try {
+                    Intent intent = new Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS);
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(intent);
+                } catch (Throwable t) {
+                    Toast.makeText(MainActivity.this, "Abra as Configurações > Bluetooth do aparelho.", Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
+    }
+
+    private BluetoothAdapter getBluetoothAdapterSafe() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                BluetoothManager bm = (BluetoothManager) getSystemService(Context.BLUETOOTH_SERVICE);
+                if (bm != null && bm.getAdapter() != null) {
+                    return bm.getAdapter();
+                }
+            }
+            return BluetoothAdapter.getDefaultAdapter();
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private boolean hasBluetoothConnectPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            return ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED;
+        }
+        return true;
+    }
+
+    private void requestBluetoothPermissionsIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runOnUiThread(() -> {
+                try {
+                    ActivityCompat.requestPermissions(
+                        MainActivity.this,
+                        new String[]{Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN},
+                        PERMISSION_REQUEST_CODE
+                    );
+                } catch (Throwable ignored) {}
+            });
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private BluetoothDevice findPairedPrinterDevice(BluetoothAdapter adapter, String addressOrName) {
+        Set<BluetoothDevice> bonded = adapter.getBondedDevices();
+        if (bonded == null || bonded.isEmpty()) return null;
+
+        String query = addressOrName != null ? addressOrName.trim() : "";
+        String queryLower = query.toLowerCase(Locale.ROOT);
+
+        // 1. Match exato por endereço MAC
+        for (BluetoothDevice d : bonded) {
+            if (d.getAddress() != null && d.getAddress().equalsIgnoreCase(query)) {
+                return d;
+            }
+        }
+        // 2. Match exato por nome
+        for (BluetoothDevice d : bonded) {
+            String n = d.getName();
+            if (n != null && !query.isEmpty() && n.equalsIgnoreCase(query)) {
+                return d;
+            }
+        }
+        // 3. Match parcial pelo termo pesquisado ou família MPT-2-GZP
+        for (BluetoothDevice d : bonded) {
+            String n = d.getName() != null ? d.getName().toLowerCase(Locale.ROOT) : "";
+            if (!queryLower.isEmpty() && n.contains(queryLower)) {
+                return d;
+            }
+            if (
+                n.contains("mpt-11")
+                || n.contains("mpt11")
+                || n.contains("3086")
+                || n.contains("mpt23086")
+                || n.contains("mpt-2")
+                || n.contains("mpt2")
+                || n.contains("mpt-ii")
+                || n.contains("mini printer")
+                || n.contains("gzp")
+            ) {
+                return d;
+            }
+        }
+        return null;
+    }
+
+    private void closeBluetoothSocketInternal() {
+        try {
+            if (btOutputStream != null) {
+                btOutputStream.close();
+            }
+        } catch (Throwable ignored) {}
+        try {
+            if (btSocket != null) {
+                btSocket.close();
+            }
+        } catch (Throwable ignored) {}
+        btOutputStream = null;
+        btSocket = null;
+        btConnectedName = null;
+        btConnectedAddress = null;
     }
 
     private void saveAndShare(String base64Data, String fileName, String mimeType) {
@@ -1039,17 +1380,27 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void checkAndRequestPermissions() {
-        String[] permissions;
+        List<String> needed = new ArrayList<>();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            permissions = new String[]{Manifest.permission.CAMERA, Manifest.permission.READ_MEDIA_IMAGES};
+            needed.add(Manifest.permission.CAMERA);
+            needed.add(Manifest.permission.READ_MEDIA_IMAGES);
         } else {
-            permissions = new String[]{Manifest.permission.CAMERA, Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE};
+            needed.add(Manifest.permission.CAMERA);
+            needed.add(Manifest.permission.READ_EXTERNAL_STORAGE);
+            needed.add(Manifest.permission.WRITE_EXTERNAL_STORAGE);
         }
-        for (String permission : permissions) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            needed.add(Manifest.permission.BLUETOOTH_CONNECT);
+            needed.add(Manifest.permission.BLUETOOTH_SCAN);
+        }
+        List<String> toRequest = new ArrayList<>();
+        for (String permission : needed) {
             if (ContextCompat.checkSelfPermission(this, permission) != PackageManager.PERMISSION_GRANTED) {
-                ActivityCompat.requestPermissions(this, permissions, PERMISSION_REQUEST_CODE);
-                break;
+                toRequest.add(permission);
             }
+        }
+        if (!toRequest.isEmpty()) {
+            ActivityCompat.requestPermissions(this, toRequest.toArray(new String[0]), PERMISSION_REQUEST_CODE);
         }
     }
 
@@ -1061,6 +1412,9 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        synchronized (btLock) {
+            closeBluetoothSocketInternal();
+        }
         updateExecutor.shutdownNow();
         super.onDestroy();
     }

@@ -1,7 +1,7 @@
 
 import React, { useState, useMemo, useEffect } from 'react';
 import bcrypt from 'bcryptjs';
-import { Image as ImageIcon, Camera, FileText, Palette, MoveHorizontal, MoreVertical, ArrowLeft, ArrowRight, Check, Layout, Pipette, X, AlertCircle, Users, Shield, ShieldAlert, UserPlus, Trash2, User as UserIcon, Loader2, Lock, MapPin, Phone, KeyRound, Briefcase, Smartphone, Download, Upload, LogOut, Bell, Package, DollarSign, Percent, Save, Edit2, ChevronRight, ChevronDown, Sparkles, Zap, Plus, Store, Key, Building, CreditCard, GitBranch, RefreshCw, ScanBarcode, FileCheck2 } from 'lucide-react';
+import { Image as ImageIcon, Camera, FileText, Palette, MoveHorizontal, MoreVertical, ArrowLeft, ArrowRight, Check, Layout, Pipette, X, AlertCircle, Users, Shield, ShieldAlert, UserPlus, Trash2, User as UserIcon, Loader2, Lock, MapPin, Phone, KeyRound, Briefcase, Smartphone, Download, Upload, LogOut, Bell, Package, DollarSign, Percent, Save, Edit2, ChevronRight, ChevronDown, Sparkles, Zap, Plus, Store, Key, Building, CreditCard, GitBranch, RefreshCw, ScanBarcode, FileCheck2, Printer } from 'lucide-react';
 import { AppSettings, User, ServiceOrder, Product, Sale, Transaction, Employee, Customer } from '../types';
 import { BRAZIL_STATES } from '../utils/taxProfiles';
 import { OnlineDB } from '../utils/api';
@@ -18,6 +18,9 @@ import { BusinessCardSettingsView } from './businessCard/BusinessCardSettingsVie
 import QuickQuoteTab from './QuickQuoteTab';
 import { ConnectionStatusTag, ConnectionStatusDetailModal } from './DatabaseOfflineAlert';
 import { AICreditsModal } from './AICreditsModal';
+import { ThermalPrinterModal } from './ThermalPrinterModal';
+import { PrintersSettingsView } from './PrintersSettingsView';
+import { loadThermalPrinterConfig, saveThermalPrinterConfig, subscribePrinterStatus, ThermalPrinterStatus } from '../utils/thermalPrinterService';
 
 import { isAppRunningStandalone } from '../utils/usePWAInstall';
 import { APP_VERSION, checkAvailableUpdate, UpdateCheckResult } from '../utils/appVersion';
@@ -96,9 +99,12 @@ const SettingsTab: React.FC<Props> = ({
     }
   };
 
-  const [view, setView] = useState<'main' | 'print' | 'theme' | 'users' | 'backup' | 'catalog' | 'notifications' | 'subscription' | 'suppliers' | 'adb-cleaner' | 'nfse' | 'nfce' | 'business_card' | 'quick_quote'>(() => {
+  const [view, setView] = useState<'main' | 'print' | 'theme' | 'users' | 'backup' | 'catalog' | 'notifications' | 'subscription' | 'suppliers' | 'adb-cleaner' | 'nfse' | 'nfce' | 'business_card' | 'quick_quote' | 'printers'>(() => {
     try {
       const params = new URLSearchParams(window.location.search);
+      if (params.get('view') === 'impressoras' || params.get('view') === 'printers' || window.location.hash.includes('impressoras')) {
+        return 'printers';
+      }
       if (params.get('view') === 'orcamento-rapido' || params.get('view') === 'quick_quote' || window.location.hash.includes('orcamento-rapido')) {
         return 'quick_quote';
       }
@@ -123,6 +129,13 @@ const SettingsTab: React.FC<Props> = ({
   const [isExporting, setIsExporting] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   const [supportPhone, setSupportPhone] = useState('5511999999999');
+  const [isPrinterModalOpen, setIsPrinterModalOpen] = useState(false);
+  const [printerStatus, setPrinterStatus] = useState<ThermalPrinterStatus>({ connected: false, transport: null });
+
+  useEffect(() => {
+    const unsub = subscribePrinterStatus((next) => setPrinterStatus(next));
+    return () => unsub();
+  }, []);
 
   const [suppliers, setSuppliers] = useState<any[]>([]);
   const [isLoaderSuppliers, setIsLoaderSuppliers] = useState(false);
@@ -2280,12 +2293,72 @@ const SettingsTab: React.FC<Props> = ({
   }
 
   if (view === 'print' && isAdmin) {
+    const printerCfg = loadThermalPrinterConfig();
+    const currentPaper = Number(settings.printerSize) === 80 ? 80 : 58;
     return (
       <div className="space-y-4 animate-in slide-in-from-right-10 duration-300 pb-24 max-w-2xl mx-auto px-1 sm:px-3">
         <div className="flex items-center gap-2.5 bg-white px-3.5 py-3 rounded-2xl border border-slate-100 shadow-xs">
           <button onClick={() => setView('main')} className="p-2 bg-slate-100 hover:bg-slate-200 rounded-xl text-slate-600 active:scale-90 transition-all cursor-pointer"><ArrowLeft size={18} /></button>
           <h2 className="text-sm sm:text-base font-black text-slate-800 tracking-tight uppercase">Garantia & Recibo</h2>
         </div>
+
+        <div className="bg-white rounded-2xl p-4 sm:p-5 space-y-3.5 shadow-xs border border-slate-100">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-11 h-11 rounded-2xl bg-slate-900 text-white flex items-center justify-center shrink-0">
+                <Printer size={20} />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-xs sm:text-sm font-black text-slate-900 uppercase truncate">
+                    Impressora {printerCfg.model}
+                  </h3>
+                  <span
+                    className={`w-2 h-2 rounded-full shrink-0 ${
+                      printerStatus.connected ? 'bg-emerald-500 animate-pulse' : 'bg-slate-300'
+                    }`}
+                  />
+                </div>
+                <p className="text-[11px] text-slate-500 font-semibold truncate">
+                  {printerStatus.connected
+                    ? `Conectada: ${printerStatus.deviceName || printerCfg.deviceName}`
+                    : `BT ${printerCfg.deviceName} · FW ${printerCfg.firmwareVersion} · Serial ${printerCfg.serialNumber}`}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsPrinterModalOpen(true)}
+              className="px-3.5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-[10px] font-black uppercase tracking-wider shrink-0 cursor-pointer active:scale-95 transition-all"
+            >
+              {printerStatus.connected ? 'Gerenciar' : 'Conectar'}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 pt-1">
+            {[58, 80].map((size) => {
+              const active = currentPaper === size;
+              return (
+                <button
+                  key={size}
+                  type="button"
+                  onClick={() => {
+                    updateSetting('printerSize', size);
+                    saveThermalPrinterConfig({ paperWidthMm: size as 58 | 80 });
+                  }}
+                  className={`py-2.5 px-3 rounded-xl border text-xs font-black uppercase transition-all cursor-pointer ${
+                    active
+                      ? 'bg-slate-900 border-slate-900 text-white'
+                      : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  Bobina {size}mm {size === 58 ? '(32 col)' : '(48 col)'}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         <div className="bg-white rounded-2xl p-4 sm:p-6 space-y-4 shadow-xs border border-slate-100">
           <div className="space-y-2">
             <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Termo de Garantia Padrão</label>
@@ -2293,6 +2366,13 @@ const SettingsTab: React.FC<Props> = ({
           </div>
           <button onClick={() => setView('main')} className="w-full py-3.5 bg-slate-900 text-white rounded-xl font-black uppercase text-[10px] tracking-widest cursor-pointer active:scale-98">Salvar</button>
         </div>
+
+        <ThermalPrinterModal
+          isOpen={isPrinterModalOpen}
+          onClose={() => setIsPrinterModalOpen(false)}
+          storeName={settings.storeName}
+          onPaperSizeChange={(size) => updateSetting('printerSize', size)}
+        />
       </div>
     );
   }
@@ -2361,6 +2441,22 @@ const SettingsTab: React.FC<Props> = ({
     );
   }
 
+  if (view === 'printers') {
+    return (
+      <PrintersSettingsView
+        settings={settings}
+        onUpdatePrinterSize={(size) => {
+          if (isAdmin) {
+            updateSetting('printerSize', size);
+          } else {
+            setSettings({ ...settings, printerSize: size });
+          }
+        }}
+        onBack={() => setView('main')}
+      />
+    );
+  }
+
   if (view === 'adb-cleaner') {
     return <AdbVirusCleaner onBack={() => setView('main')} />;
   }
@@ -2416,6 +2512,18 @@ const SettingsTab: React.FC<Props> = ({
                       <span>Orçamento Rápido</span>
                     </div>
                     <span className="text-[8px] font-black uppercase px-2 py-0.5 rounded-full bg-orange-500/15 text-orange-700">PNG • Zap</span>
+                  </button>
+                  <button 
+                    onClick={() => { setView('printers'); setShowMenu(false); }} 
+                    className="w-full flex items-center justify-between px-4 py-3 text-[10px] font-black hover:bg-blue-50/70 transition-colors uppercase tracking-widest text-left text-slate-800 cursor-pointer"
+                  >
+                    <div className="flex items-center gap-3">
+                      <Printer size={15} className={printerStatus.connected ? 'text-emerald-600' : 'text-blue-600'} />
+                      <span>Impressoras</span>
+                    </div>
+                    <span className={`text-[8px] font-black uppercase px-2 py-0.5 rounded-full ${printerStatus.connected ? 'bg-emerald-500/15 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>
+                      {printerStatus.connected ? 'Conectada' : `${settings.printerSize || 58}mm`}
+                    </span>
                   </button>
                   <button 
                     onClick={() => { setView('business_card'); setShowMenu(false); }} 
@@ -2565,6 +2673,20 @@ const SettingsTab: React.FC<Props> = ({
               <span className="text-[9px] font-black text-slate-700 uppercase leading-tight">Orçamento</span>
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={() => setView('printers')}
+            className="bg-white hover:bg-blue-50/50 p-2.5 rounded-2xl border border-slate-100 shadow-xs flex flex-col items-center justify-center text-center gap-1.5 active:scale-95 transition-all cursor-pointer relative"
+          >
+            {printerStatus.connected && (
+              <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+            )}
+            <div className={`w-8 h-8 rounded-xl flex items-center justify-center ${printerStatus.connected ? 'bg-emerald-50 text-emerald-600' : 'bg-blue-50 text-blue-600'}`}>
+              <Printer size={16} />
+            </div>
+            <span className="text-[9px] font-black text-slate-700 uppercase leading-tight">Impressoras</span>
+          </button>
 
           <button
             type="button"

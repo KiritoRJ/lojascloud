@@ -27,6 +27,15 @@ import {
   shareSaleReceiptNativeFile,
   triggerReceiptDownload
 } from '../utils/saleReceiptGenerator';
+import { ThermalPrinterModal } from './ThermalPrinterModal';
+import { SaleEscPosMode } from '../utils/escPosBuilder';
+import {
+  loadThermalPrinterConfig,
+  printSaleDocumentThermal,
+  saveThermalPrinterConfig,
+  subscribePrinterStatus,
+  ThermalPrinterStatus
+} from '../utils/thermalPrinterService';
 
 interface Props {
   products: Product[];
@@ -156,6 +165,23 @@ const SalesTab: React.FC<Props> = ({
   const [highlightedProductIndex, setHighlightedProductIndex] = useState(0);
   const [selectedCartIndex, setSelectedCartIndex] = useState(0);
   const [showShortcutsHelp, setShowShortcutsHelp] = useState(false);
+  const [isPrinterModalOpen, setIsPrinterModalOpen] = useState(false);
+  const [printerStatus, setPrinterStatus] = useState<ThermalPrinterStatus>({ connected: false, transport: null });
+  const [printDocMode, setPrintDocMode] = useState<SaleEscPosMode>('full');
+  const [printCopyLabel, setPrintCopyLabel] = useState<string | undefined>(undefined);
+  const [isPrintingThermal, setIsPrintingThermal] = useState(false);
+  const [printerToast, setPrinterToast] = useState<{ type: 'success' | 'info' | 'error'; text: string } | null>(null);
+
+  useEffect(() => {
+    const unsub = subscribePrinterStatus((next) => setPrinterStatus(next));
+    return () => unsub();
+  }, []);
+
+  useEffect(() => {
+    if (!printerToast) return;
+    const t = window.setTimeout(() => setPrinterToast(null), 4000);
+    return () => window.clearTimeout(t);
+  }, [printerToast]);
 
   // Sincroniza estado com a API de Tela Cheia do Navegador
   useEffect(() => {
@@ -1231,15 +1257,164 @@ const SalesTab: React.FC<Props> = ({
     }
   };
 
-  const handleConfirmPrint = () => {
-    setShowPrintConfirmModal(false);
-    setTimeout(() => {
+  const buildPayloadFromSaleRecord = (sale: Sale): { payload: SaleReceiptPayload; items: CartItem[]; total: number; discount: number; surcharge: number; entries: PaymentEntry[]; note: string } => {
+    const relatedSales = sale.transactionId
+      ? sales.filter(s => !s.isDeleted && s.transactionId === sale.transactionId)
+      : [sale];
+
+    const items: CartItem[] = relatedSales.map(s => ({
+      product: {
+        id: s.productId,
+        name: s.productName,
+        salePrice: s.originalPrice,
+        costPrice: s.costAtSale,
+        quantity: 0,
+        photo: null
+      },
+      quantity: s.quantity
+    }));
+
+    const total = relatedSales.reduce((acc, s) => acc + s.finalPrice, 0);
+    const discount = relatedSales.reduce((acc, s) => acc + s.discount, 0);
+    const surcharge = relatedSales.reduce((acc, s) => acc + (s.surcharge || 0), 0);
+
+    let entries: PaymentEntry[] = [{ method: 'Dinheiro', amount: total }];
+    if (sale.paymentEntriesJson) {
       try {
-        window.print();
-      } catch (e) {
-        alert("Aviso: Impressora não reconhecida ou erro na comunicação.");
+        entries = JSON.parse(sale.paymentEntriesJson);
+      } catch {
+        entries = [{ method: 'Dinheiro', amount: total }];
       }
-    }, 300);
+    } else if (sale.paymentMethod) {
+      const methods = sale.paymentMethod.split(',').map(m => m.trim()).filter(Boolean);
+      if (methods.length === 1) {
+        const m = methods[0];
+        if (m.startsWith('Cartão')) {
+          const match = m.match(/Cartão \((\d+)x\)/);
+          const installments = match ? parseInt(match[1], 10) : 1;
+          entries = [{ method: 'Cartão', amount: total, installments }];
+        } else {
+          entries = [{ method: m as any, amount: total }];
+        }
+      } else if (methods.length > 1) {
+        const splitAmount = total / methods.length;
+        entries = methods.map(m => {
+          if (m.startsWith('Cartão')) {
+            const match = m.match(/Cartão \((\d+)x\)/);
+            const installments = match ? parseInt(match[1], 10) : 1;
+            return { method: 'Cartão' as const, amount: splitAmount, installments };
+          }
+          return { method: m as any, amount: splitAmount };
+        });
+      }
+    }
+
+    const note = sale.notes || relatedSales.find(s => s.notes)?.notes || getStoredSaleNote(tenantId, sale.transactionId) || '';
+    const payload: SaleReceiptPayload = {
+      tenantId: tenantId || 'local',
+      transactionId: sale.transactionId || sale.id || '',
+      saleDate: sale.date,
+      sellerName: sale.sellerName || currentUser?.name || 'Sistema',
+      items,
+      totalAmount: total,
+      discount,
+      surcharge,
+      change: sale.change || 0,
+      paymentEntries: entries,
+      notes: note.trim() || undefined,
+      customerPhone: sale.customerPhone || undefined,
+      fiscalNote: null
+    };
+
+    return { payload, items, total, discount, surcharge, entries, note };
+  };
+
+  const handleConfirmPrint = async (
+    modeOverride: SaleEscPosMode = 'full',
+    copyLabelOverride?: string
+  ) => {
+    if (isPrintingThermal) return;
+    const copyLabel = copyLabelOverride ?? (isViewingHistoryReceipt ? '2ª VIA' : undefined);
+    setPrintDocMode(modeOverride);
+    setPrintCopyLabel(copyLabel);
+    setIsPrintingThermal(true);
+
+    const browserFallback = () => {
+      setShowPrintConfirmModal(false);
+      window.setTimeout(() => {
+        try {
+          window.print();
+        } catch {
+          setPrinterToast({ type: 'error', text: 'Não foi possível abrir a janela de impressão.' });
+        }
+      }, 320);
+    };
+
+    try {
+      const payload = buildCurrentReceiptPayload();
+      const res = await printSaleDocumentThermal(
+        payload,
+        settings,
+        { mode: modeOverride, copyLabel },
+        browserFallback
+      );
+      if (res.message) {
+        setPrinterToast({
+          type: res.ok ? (res.method === 'browser_print' ? 'info' : 'success') : 'error',
+          text: res.message,
+        });
+      }
+    } catch (e: any) {
+      browserFallback();
+      setPrinterToast({
+        type: 'info',
+        text: e?.message ? `${e.message} — abrindo impressão 58mm.` : 'Abrindo impressão 58mm...',
+      });
+    } finally {
+      setIsPrintingThermal(false);
+    }
+  };
+
+  const handleQuickPrintSecondCopy = async (sale: Sale) => {
+    if (isPrintingThermal) return;
+    hydrateReceiptFromSale(sale);
+    const { payload } = buildPayloadFromSaleRecord(sale);
+    setPrintDocMode('full');
+    setPrintCopyLabel('2ª VIA');
+    setIsPrintingThermal(true);
+
+    const browserFallback = () => {
+      window.setTimeout(() => {
+        try {
+          window.print();
+        } catch {
+          setPrinterToast({ type: 'error', text: 'Erro ao acionar impressão 58mm.' });
+        }
+      }, 320);
+    };
+
+    try {
+      const res = await printSaleDocumentThermal(
+        payload,
+        settings,
+        { mode: 'full', copyLabel: '2ª VIA' },
+        browserFallback
+      );
+      if (res.message) {
+        setPrinterToast({
+          type: res.ok ? (res.method === 'browser_print' ? 'info' : 'success') : 'error',
+          text: res.message,
+        });
+      }
+    } catch (e: any) {
+      browserFallback();
+      setPrinterToast({
+        type: 'info',
+        text: e?.message ? `${e.message} — abrindo 2ª via em 58mm.` : 'Abrindo 2ª via em 58mm...',
+      });
+    } finally {
+      setIsPrintingThermal(false);
+    }
   };
 
   const hydrateReceiptFromSale = (sale: Sale) => {
@@ -1927,22 +2102,36 @@ const SalesTab: React.FC<Props> = ({
                           </p>
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            initiateCancelSale(group.items);
-                          }}
-                          disabled={isCancelling === group.key}
-                          className="p-2 text-red-500 hover:bg-red-50 rounded-xl active:scale-90 transition-all shrink-0 disabled:opacity-50 cursor-pointer"
-                          title="Cancelar venda"
-                        >
-                          {isCancelling === group.key ? (
-                            <Loader2 className="animate-spin text-red-500" size={19} />
-                          ) : (
-                            <Trash2 size={19} strokeWidth={2} />
-                          )}
-                        </button>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleQuickPrintSecondCopy(group.primarySale);
+                            }}
+                            disabled={isPrintingThermal}
+                            className="p-2 text-blue-600 hover:bg-blue-50 rounded-xl active:scale-90 transition-all disabled:opacity-50 cursor-pointer"
+                            title="Imprimir 2ª via"
+                          >
+                            <Printer size={18} strokeWidth={2} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              initiateCancelSale(group.items);
+                            }}
+                            disabled={isCancelling === group.key}
+                            className="p-2 text-red-500 hover:bg-red-50 rounded-xl active:scale-90 transition-all disabled:opacity-50 cursor-pointer"
+                            title="Cancelar venda"
+                          >
+                            {isCancelling === group.key ? (
+                              <Loader2 className="animate-spin text-red-500" size={19} />
+                            ) : (
+                              <Trash2 size={19} strokeWidth={2} />
+                            )}
+                          </button>
+                        </div>
                       </div>
                     </div>
                   ))}
@@ -1996,6 +2185,8 @@ const SalesTab: React.FC<Props> = ({
               onOpenTerminalsModal={() => setIsTerminalsModalOpen(true)}
               onSwitchUserRequest={handleRequestSwitchUser}
               onOpenShortcutsHelp={() => setShowShortcutsHelp(true)}
+              printerConnected={printerStatus.connected}
+              onOpenPrinterModal={() => setIsPrinterModalOpen(true)}
             />
 
             {/* Banner Clean de Dispensação Médica para Farmácias */}
@@ -2235,14 +2426,30 @@ const SalesTab: React.FC<Props> = ({
                   ({sortedProducts.length})
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowHistory(true)}
-                className="p-2 text-slate-500 hover:text-slate-700 bg-white border border-slate-200 rounded-xl active:scale-90 transition-all shadow-xs"
-                title="Histórico de Vendas"
-              >
-                <History size={15} />
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setIsPrinterModalOpen(true)}
+                  className={`px-2.5 h-8 rounded-xl border active:scale-90 transition-all shadow-xs flex items-center gap-1.5 text-[10px] font-black uppercase ${
+                    printerStatus.connected
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                      : 'bg-white border-slate-200 text-slate-600'
+                  }`}
+                  title={printerStatus.connected ? 'Impressora conectada' : 'Conectar impressora 58mm'}
+                >
+                  <span className={`w-1.5 h-1.5 rounded-full ${printerStatus.connected ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
+                  <Printer size={14} />
+                  <span>{printerStatus.connected ? 'BT OK' : 'BT'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowHistory(true)}
+                  className="p-2 text-slate-500 hover:text-slate-700 bg-white border border-slate-200 rounded-xl active:scale-90 transition-all shadow-xs"
+                  title="Histórico de Vendas"
+                >
+                  <History size={15} />
+                </button>
+              </div>
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
@@ -2743,7 +2950,7 @@ const SalesTab: React.FC<Props> = ({
           }}
         >
           <div style={{ textAlign: 'center', marginBottom: '4mm' }}>
-            <p style={{ fontWeight: 'bold', fontSize: '12px', textTransform: 'uppercase', margin: '0' }}>{settings.storeName}</p>
+            <p style={{ fontWeight: 'bold', fontSize: '12px', textTransform: 'uppercase', margin: '0' }}>{settings.storeTradeName || settings.storeName}</p>
             {settings.storeCnpj && (
               <p style={{ margin: '1px 0' }}>CNPJ: {settings.storeCnpj}</p>
             )}
@@ -2752,32 +2959,61 @@ const SalesTab: React.FC<Props> = ({
             )}
             <p style={{ margin: '1px 0' }}>{settings.storeAddress}</p>
             <p style={{ margin: '1px 0' }}>{settings.storePhone}</p>
-            <p style={{ fontWeight: 'bold', margin: '2mm 0 0 0', borderTop: '1px solid black', borderBottom: '1px solid black' }}>CUPOM DE VENDA</p>
+            <p style={{ fontWeight: 'bold', margin: '2mm 0 0 0', borderTop: '1px solid black', borderBottom: '1px solid black' }}>
+              {printDocMode === 'payment'
+                ? 'COMPROVANTE DE PAGAMENTO'
+                : printDocMode === 'summary'
+                ? 'RESUMO DA VENDA'
+                : 'CUPOM DE VENDA'}
+            </p>
+            {printCopyLabel && (
+              <p style={{ fontWeight: 'bold', margin: '1mm 0 0 0', fontSize: '9px' }}>*** {printCopyLabel} ***</p>
+            )}
             <p style={{ margin: '0', fontSize: '8px' }}>NÃO É DOCUMENTO FISCAL</p>
           </div>
           
           <div style={{ marginBottom: '3mm' }}>
-            <p style={{ margin: '1px 0' }}>ID: {lastTransactionId}</p>
+            <p style={{ margin: '1px 0' }}>ID: #{lastTransactionId}</p>
             <p style={{ margin: '1px 0' }}>DATA: {formatDateTime(lastSaleDate)}</p>
-            <p style={{ margin: '1px 0' }}>VEND: {currentUser?.name?.toUpperCase() || 'SISTEMA'}</p>
+            <p style={{ margin: '1px 0' }}>VEND: {(lastSellerName || currentUser?.name || 'SISTEMA').toUpperCase()}</p>
           </div>
 
-          <div style={{ borderTop: '1px dashed black', borderBottom: '1px dashed black', padding: '2mm 0', marginBottom: '3mm' }}>
-            {lastTransactionItems.map((item, index) => {
-              const effPrice = getProductEffectivePrice(item.product);
-              return (
-                <div key={index} style={{ marginBottom: '1mm' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                    <span>{String(index + 1).padStart(3, '0')} - {item.product.name.substring(0, 20)}</span>
+          {printDocMode === 'full' && (
+            <div style={{ borderTop: '1px dashed black', borderBottom: '1px dashed black', padding: '2mm 0', marginBottom: '3mm' }}>
+              {lastTransactionItems.map((item, index) => {
+                const effPrice = getProductEffectivePrice(item.product);
+                return (
+                  <div key={index} style={{ marginBottom: '1mm' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <span>{String(index + 1).padStart(3, '0')} - {item.product.name.substring(0, 22)}</span>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '9px' }}>
+                      <span>{item.quantity}x {formatCurrency(effPrice)}</span>
+                      <span>{formatCurrency(effPrice * item.quantity)}</span>
+                    </div>
                   </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '9px' }}>
-                    <span>{item.quantity}x {formatCurrency(effPrice)}</span>
+                );
+              })}
+            </div>
+          )}
+
+          {printDocMode === 'summary' && (
+            <div style={{ borderTop: '1px dashed black', borderBottom: '1px dashed black', padding: '2mm 0', marginBottom: '3mm' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 'bold', marginBottom: '1mm' }}>
+                <span>ITENS ({lastTransactionItems.reduce((a, i) => a + i.quantity, 0)} un)</span>
+                <span>VALOR</span>
+              </div>
+              {lastTransactionItems.map((item, index) => {
+                const effPrice = getProductEffectivePrice(item.product);
+                return (
+                  <div key={index} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '9px' }}>
+                    <span>{item.quantity}x {item.product.name.substring(0, 18)}</span>
                     <span>{formatCurrency(effPrice * item.quantity)}</span>
                   </div>
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          )}
 
           <div style={{ marginBottom: '3mm' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
@@ -2797,7 +3033,7 @@ const SalesTab: React.FC<Props> = ({
               </div>
             )}
             <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 'bold', marginTop: '1mm' }}>
-              <span>TOTAL:</span>
+              <span>{printDocMode === 'payment' ? 'VALOR PAGO:' : 'TOTAL:'}</span>
               <span>{formatCurrency(lastSaleAmount)}</span>
             </div>
           </div>
@@ -2807,7 +3043,7 @@ const SalesTab: React.FC<Props> = ({
               <div key={idx} style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <span>
                   {entry.method === 'Cartão' && entry.installments && entry.installments > 1 
-                    ? `CARTÃO DE CRÉDITO (${entry.installments}X)` 
+                    ? `CARTÃO (${entry.installments}X)` 
                     : entry.method.toUpperCase()}
                 </span>
                 <span>{formatCurrency(entry.amount)}</span>
@@ -3132,14 +3368,60 @@ const SalesTab: React.FC<Props> = ({
                 </div>
               )}
 
+              {/* STATUS DA IMPRESSORA TÉRMICA NO MODAL DO PDV */}
+              <div className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className={`w-2 h-2 rounded-full shrink-0 ${
+                      printerStatus.connected ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'
+                    }`}
+                  />
+                  <span className="text-[10px] font-bold text-slate-700 truncate">
+                    {printerStatus.connected
+                      ? `Conectada: ${printerStatus.deviceName || loadThermalPrinterConfig().deviceName}`
+                      : `Térmica ${loadThermalPrinterConfig().paperWidthMm}mm (${loadThermalPrinterConfig().deviceName})`}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsPrinterModalOpen(true)}
+                  className="text-[10px] font-black uppercase text-blue-600 hover:underline shrink-0 cursor-pointer"
+                >
+                  {printerStatus.connected ? 'Gerenciar' : 'Conectar BT'}
+                </button>
+              </div>
+
               <button
-                onClick={handleConfirmPrint}
-                className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-black uppercase text-xs tracking-wider shadow-lg shadow-emerald-600/20 active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                type="button"
+                disabled={isPrintingThermal}
+                onClick={() => handleConfirmPrint('full')}
+                className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white rounded-xl font-black uppercase text-xs tracking-wider shadow-lg shadow-emerald-600/20 active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer"
               >
-                <Printer size={16} />
-                <span>IMPRIMIR COMPROVANTE / DANFE</span>
+                {isPrintingThermal ? <Loader2 size={16} className="animate-spin" /> : <Printer size={16} />}
+                <span>{isViewingHistoryReceipt ? 'IMPRIMIR 2ª VIA DO CUPOM' : 'IMPRIMIR CUPOM DE VENDA'}</span>
                 <kbd className="font-mono text-[9px] bg-emerald-700 text-white px-1.5 py-0.5 rounded border border-emerald-400">Enter</kbd>
               </button>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={isPrintingThermal}
+                  onClick={() => handleConfirmPrint('payment')}
+                  className="py-2.5 px-2.5 bg-slate-100 hover:bg-slate-200 disabled:opacity-60 text-slate-800 rounded-xl font-black uppercase text-[10px] tracking-wider flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-all"
+                >
+                  <CreditCard size={13} />
+                  <span>Comprov. Pagto</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isPrintingThermal}
+                  onClick={() => handleConfirmPrint('summary')}
+                  className="py-2.5 px-2.5 bg-slate-100 hover:bg-slate-200 disabled:opacity-60 text-slate-800 rounded-xl font-black uppercase text-[10px] tracking-wider flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-all"
+                >
+                  <Receipt size={13} />
+                  <span>Resumo da Venda</span>
+                </button>
+              </div>
 
               {!showWhatsAppPanel ? (
                 <button
@@ -3417,6 +3699,41 @@ const SalesTab: React.FC<Props> = ({
               <kbd className="font-mono text-[9px] bg-slate-800 text-slate-300 px-1.5 py-0.5 rounded border border-slate-700">Esc / F1</kbd>
             </button>
           </div>
+        </div>
+      )}
+
+      {/* MODAL DA IMPRESSORA TÉRMICA BLUETOOTH 58MM / 80MM */}
+      <ThermalPrinterModal
+        isOpen={isPrinterModalOpen}
+        onClose={() => setIsPrinterModalOpen(false)}
+        storeName={settings.storeTradeName || settings.storeName}
+        onPaperSizeChange={(size) => {
+          onUpdateSettings({ ...settings, printerSize: size });
+          saveThermalPrinterConfig({ paperWidthMm: size });
+        }}
+      />
+
+      {/* TOAST DE STATUS DA IMPRESSÃO TÉRMICA */}
+      {printerToast && (
+        <div
+          className={`fixed bottom-5 right-5 z-[10060] max-w-sm px-4 py-3 rounded-2xl shadow-2xl border flex items-center gap-2.5 text-xs font-bold animate-in fade-in slide-in-from-bottom-3 ${
+            printerToast.type === 'success'
+              ? 'bg-emerald-950 text-emerald-50 border-emerald-700'
+              : printerToast.type === 'error'
+              ? 'bg-red-950 text-red-50 border-red-700'
+              : 'bg-slate-900 text-slate-50 border-slate-700'
+          }`}
+        >
+          <Printer size={16} className="shrink-0" />
+          <span className="leading-snug flex-1">{printerToast.text}</span>
+          <button
+            type="button"
+            onClick={() => setPrinterToast(null)}
+            className="p-1 opacity-70 hover:opacity-100 cursor-pointer"
+            aria-label="Fechar aviso"
+          >
+            <X size={14} />
+          </button>
         </div>
       )}
     </div>

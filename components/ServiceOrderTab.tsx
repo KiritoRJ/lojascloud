@@ -16,6 +16,12 @@ import { areServiceOrdersEqual } from '../utils/orderUtils';
 import { SavedOrderShareModal } from './SavedOrderShareModal';
 import { DiagnosticReportModal } from './DiagnosticReportModal';
 import { CustomerBroadcastModal } from './CustomerBroadcastModal';
+import { ThermalPrinterModal } from './ThermalPrinterModal';
+import {
+  printServiceOrderThermal,
+  subscribePrinterStatus,
+  ThermalPrinterStatus,
+} from '../utils/thermalPrinterService';
 import QRCode from 'qrcode';
 
 export const OS_STATUS_OPTIONS: Array<{
@@ -139,12 +145,54 @@ const ServiceOrderTab: React.FC<Props> = ({
   const [savedOrderShareModal, setSavedOrderShareModal] = useState<{ order: ServiceOrder; isNew: boolean } | null>(null);
   const [selectedOrderForDiagnostic, setSelectedOrderForDiagnostic] = useState<ServiceOrder | null>(null);
   const [selectedOrderForBroadcast, setSelectedOrderForBroadcast] = useState<ServiceOrder | null>(null);
+  const [isPrinterModalOpen, setIsPrinterModalOpen] = useState(false);
+  const [printerStatus, setPrinterStatus] = useState<ThermalPrinterStatus>({ connected: false, transport: null });
+  const [printerToast, setPrinterToast] = useState<{ type: 'success' | 'info' | 'error'; text: string } | null>(null);
+
+  useEffect(() => {
+    const unsub = subscribePrinterStatus((next) => setPrinterStatus(next));
+    return () => unsub();
+  }, []);
+
+  useEffect(() => {
+    if (!printerToast) return;
+    const t = window.setTimeout(() => setPrinterToast(null), 3500);
+    return () => window.clearTimeout(t);
+  }, [printerToast]);
+
+  const handlePrintOrder = async (order: ServiceOrder) => {
+    const fallbackBrowserPrint = () => {
+      setOrderToPrint(order);
+      window.setTimeout(() => window.print(), 400);
+    };
+    try {
+      const res = await printServiceOrderThermal(
+        order,
+        settings,
+        currentUser?.name,
+        undefined,
+        fallbackBrowserPrint
+      );
+      if (res.message) {
+        setPrinterToast({
+          type: res.ok ? (res.method === 'browser_print' ? 'info' : 'success') : 'error',
+          text: res.message,
+        });
+      }
+    } catch (err: any) {
+      fallbackBrowserPrint();
+      setPrinterToast({
+        type: 'info',
+        text: err?.message ? `${err.message} — abrindo impressão 58mm.` : 'Abrindo impressão 58mm...',
+      });
+    }
+  };
 
   useEffect(() => {
     if (orderToPrint) {
       const trackingToken = orderToPrint.trackingToken || orderToPrint.id;
       const url = getTrackingUrl(trackingToken, settings);
-      QRCode.toDataURL(url, { width: 140, margin: 1, errorCorrectionLevel: 'M' })
+      QRCode.toDataURL(url, { width: 160, margin: 1, errorCorrectionLevel: 'M', color: { dark: '#000000', light: '#FFFFFF' } })
         .then(dataUrl => setPrintQrCodeUrl(dataUrl))
         .catch(() => setPrintQrCodeUrl(null));
     } else {
@@ -1735,10 +1783,41 @@ const ServiceOrderTab: React.FC<Props> = ({
   return (
     <div className="space-y-4 pb-4">
       {/* CABEÇALHO DA TAB */}
-      <div className="flex items-center justify-between">
-        <h2 className="text-xl font-black text-slate-800 tracking-tight text-custom-primary uppercase">ORDENS DE SERVIÇO</h2>
-        <button id="tour-new-os-btn" onClick={() => { resetForm(); setIsModalOpen(true); }} disabled={limitReached} className="bg-slate-900 text-white p-2.5 rounded-2xl shadow-lg active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"><Plus size={20} /><span className="text-xs font-black uppercase pr-1 hidden sm:inline">Nova O.S.</span></button>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-xl font-black text-slate-800 tracking-tight text-custom-primary uppercase truncate">ORDENS DE SERVIÇO</h2>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setIsPrinterModalOpen(true)}
+            className={`px-3 py-2.5 rounded-2xl border shadow-sm active:scale-95 transition-all flex items-center gap-1.5 text-[11px] font-black uppercase cursor-pointer ${
+              printerStatus.connected
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300'
+            }`}
+            title={printerStatus.connected ? `Impressora conectada: ${printerStatus.deviceName || 'MPT23086'}` : 'Conectar impressora térmica MPT-2-GZP (MPT23086)'}
+          >
+            <span className={`w-2 h-2 rounded-full ${printerStatus.connected ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
+            <Printer size={16} />
+            <span className="hidden sm:inline">{printerStatus.connected ? (printerStatus.deviceName || 'MPT23086') : 'MPT23086'}</span>
+          </button>
+          <button id="tour-new-os-btn" onClick={() => { resetForm(); setIsModalOpen(true); }} disabled={limitReached} className="bg-slate-900 text-white p-2.5 rounded-2xl shadow-lg active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"><Plus size={20} /><span className="text-xs font-black uppercase pr-1 hidden sm:inline">Nova O.S.</span></button>
+        </div>
       </div>
+
+      {printerToast && (
+        <div
+          className={`fixed bottom-24 left-1/2 -translate-x-1/2 z-[130] px-4 py-2.5 rounded-2xl shadow-xl text-xs font-bold flex items-center gap-2 border max-w-[92vw] ${
+            printerToast.type === 'success'
+              ? 'bg-emerald-600 text-white border-emerald-500'
+              : printerToast.type === 'error'
+              ? 'bg-rose-600 text-white border-rose-500'
+              : 'bg-slate-900 text-white border-slate-700'
+          }`}
+        >
+          <Printer size={14} className="shrink-0" />
+          <span className="truncate">{printerToast.text}</span>
+        </div>
+      )}
 
       {limitReached && (
         <div className="bg-amber-50 border border-amber-200 p-3 rounded-2xl text-amber-700 text-xs font-bold flex items-center gap-3">
@@ -2022,11 +2101,10 @@ const ServiceOrderTab: React.FC<Props> = ({
                 )}
                 <button onClick={(e) => { 
                   e.stopPropagation(); 
-                  setOrderToPrint(order);
-                  setTimeout(() => window.print(), 500);
+                  handlePrintOrder(order);
                 }} className={`bg-slate-900 text-white rounded-lg sm:rounded-xl shadow-md active:scale-90 flex items-center justify-center
                   ${osLayout === 'small' ? 'p-1 sm:p-1.5' : osLayout === 'medium' ? 'p-1.5 sm:p-2.5' : 'p-2.5 sm:p-3.5'}
-                `} title="Imprimir Cupom">
+                `} title={printerStatus.connected ? `Imprimir direto em ${printerStatus.deviceName || 'MPT23086'}` : 'Imprimir Cupom (58mm)'}>
                   <Printer size={14} className={osLayout === 'large' ? 'sm:w-[20px] sm:h-[20px]' : 'sm:w-[18px] sm:h-[18px]'} />
                 </button>
                 <button onClick={(e) => { e.stopPropagation(); generateReceiptImage(order); }} disabled={isGeneratingReceipt} className={`bg-blue-600 text-white rounded-lg sm:rounded-xl shadow-md active:scale-90 disabled:opacity-50 flex items-center justify-center
@@ -3515,10 +3593,19 @@ const ServiceOrderTab: React.FC<Props> = ({
         isNew={savedOrderShareModal?.isNew}
         settings={settings}
         onPrint={(order) => {
-          setOrderToPrint(order);
-          setTimeout(() => {
-            window.print();
-          }, 300);
+          handlePrintOrder(order);
+        }}
+      />
+
+      {/* MODAL DE IMPRESSORA TÉRMICA MPT-2-GZP (MPT23086 / 58MM) */}
+      <ThermalPrinterModal
+        isOpen={isPrinterModalOpen}
+        onClose={() => setIsPrinterModalOpen(false)}
+        storeName={settings.storeName}
+        onPaperSizeChange={(size) => {
+          if (Number(settings.printerSize) !== size) {
+            onUpdateSettings({ ...settings, printerSize: size });
+          }
         }}
       />
 
@@ -3567,54 +3654,56 @@ const ServiceOrderTab: React.FC<Props> = ({
             <div 
               style={{ 
                 width: is80mm ? '80mm' : '58mm', 
-                padding: is80mm ? '4mm 3mm' : '3mm 2mm', 
+                maxWidth: is80mm ? '80mm' : '58mm',
+                padding: is80mm ? '3mm 3mm 5mm 3mm' : '1.5mm 2.5mm 5mm 2.5mm', 
                 backgroundColor: '#ffffff', 
                 color: '#000000', 
-                fontFamily: '"Courier New", Courier, monospace, sans-serif',
+                fontFamily: '"Courier New", Courier, monospace',
                 fontSize: is80mm ? '10px' : '9px',
-                lineHeight: '1.25',
+                lineHeight: '1.22',
+                fontWeight: '600',
                 boxSizing: 'border-box'
               }}
             >
               {/* CABEÇALHO DA LOJA */}
-              <div style={{ textAlign: 'center', marginBottom: '3mm' }}>
-                <h1 style={{ fontWeight: '900', fontSize: is80mm ? '14px' : '12px', textTransform: 'uppercase', margin: '0 0 1mm 0', letterSpacing: '0.5px' }}>
+              <div style={{ textAlign: 'center', marginBottom: '2.5mm' }}>
+                <h1 style={{ fontWeight: '900', fontSize: is80mm ? '14px' : '12.5px', textTransform: 'uppercase', margin: '0 0 1mm 0', letterSpacing: '0.4px', color: '#000000' }}>
                   {settings.storeName || 'ASSISTÊNCIA TÉCNICA'}
                 </h1>
                 {settings.storeCnpj && (
-                  <p style={{ margin: '0.5mm 0', fontSize: is80mm ? '8.5px' : '7.5px', color: '#222' }}>
+                  <p style={{ margin: '0.4mm 0', fontSize: is80mm ? '8.5px' : '7.5px', color: '#000000' }}>
                     CNPJ: {settings.storeCnpj}
                   </p>
                 )}
                 {settings.storeStateRegistration && (
-                  <p style={{ margin: '0.5mm 0', fontSize: is80mm ? '8.5px' : '7.5px', color: '#222' }}>
+                  <p style={{ margin: '0.4mm 0', fontSize: is80mm ? '8.5px' : '7.5px', color: '#000000' }}>
                     IE: {settings.storeStateRegistration}
                   </p>
                 )}
                 {settings.storeAddress && (
-                  <p style={{ margin: '0.5mm 0', fontSize: is80mm ? '8.5px' : '7.5px', color: '#222' }}>
+                  <p style={{ margin: '0.4mm 0', fontSize: is80mm ? '8.5px' : '7.5px', color: '#000000' }}>
                     {settings.storeAddress}
                   </p>
                 )}
                 {settings.storePhone && (
-                  <p style={{ margin: '0.5mm 0', fontSize: is80mm ? '8.5px' : '7.5px', fontWeight: 'bold' }}>
+                  <p style={{ margin: '0.4mm 0', fontSize: is80mm ? '8.5px' : '7.8px', fontWeight: '900', color: '#000000' }}>
                     TEL/WHATSAPP: {settings.storePhone}
                   </p>
                 )}
                 
                 {/* FAIXA DO TIPO DE DOCUMENTO */}
-                <div style={{ margin: '2.5mm 0', borderTop: '1.5px solid #000', borderBottom: '1.5px solid #000', padding: '1.5mm 0' }}>
-                  <p style={{ fontWeight: '900', margin: '0', fontSize: is80mm ? '12px' : '10.5px', letterSpacing: '1px' }}>
+                <div style={{ margin: '2mm 0', borderTop: '1.5px solid #000000', borderBottom: '1.5px solid #000000', padding: '1.2mm 0' }}>
+                  <p style={{ fontWeight: '900', margin: '0', fontSize: is80mm ? '12px' : '10.5px', letterSpacing: '0.8px', color: '#000000' }}>
                     ORDEM DE SERVIÇO
                   </p>
-                  <p style={{ fontWeight: 'bold', margin: '0.5mm 0 0 0', fontSize: is80mm ? '8.5px' : '7.5px' }}>
+                  <p style={{ fontWeight: '900', margin: '0.4mm 0 0 0', fontSize: is80mm ? '8.5px' : '7.8px', color: '#000000' }}>
                     {orderToPrint.status === 'Pendente' || orderToPrint.status === 'Recebido'
-                      ? '● COMPROVANTE DE ENTRADA'
+                      ? '* COMPROVANTE DE ENTRADA'
                       : orderToPrint.status === 'Concluído' || orderToPrint.status === 'Entregue'
-                      ? '● COMPROVANTE DE ENTREGA'
-                      : `● STATUS: ${orderToPrint.status.toUpperCase()}`}
+                      ? '* COMPROVANTE DE ENTREGA'
+                      : `* STATUS: ${orderToPrint.status.toUpperCase()}`}
                   </p>
-                  <p style={{ margin: '0.5mm 0 0 0', fontSize: '6.5px', color: '#333' }}>
+                  <p style={{ margin: '0.4mm 0 0 0', fontSize: '6.8px', fontWeight: '700', color: '#000000' }}>
                     DOCUMENTO NÃO FISCAL
                   </p>
                 </div>
@@ -3646,14 +3735,14 @@ const ServiceOrderTab: React.FC<Props> = ({
                   TEL: {orderToPrint.phoneNumber || 'Não informado'}
                 </p>
                 {orderToPrint.address && (
-                  <p style={{ margin: '0.5mm 0 0 0', fontSize: '7.5px', color: '#333' }}>
+                  <p style={{ margin: '0.5mm 0 0 0', fontSize: '7.5px', color: '#000000' }}>
                     END: {orderToPrint.address}
                   </p>
                 )}
               </div>
 
               {/* DADOS DO APARELHO E DATAS */}
-              <div style={{ borderBottom: '1px dashed #000', paddingBottom: '2mm', marginBottom: '2mm' }}>
+              <div style={{ borderBottom: '1px dashed #000000', paddingBottom: '2mm', marginBottom: '2mm', breakInside: 'avoid' }}>
                 <p style={{ fontWeight: '900', fontSize: '8px', marginBottom: '0.8mm', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
                   APARELHO:
                 </p>
@@ -3677,28 +3766,26 @@ const ServiceOrderTab: React.FC<Props> = ({
 
               {/* CHECKLIST DE DEFEITOS NA ENTRADA (SELECIONADOS NA CRIAÇÃO DA O.S.) */}
               {cleanChecklist.length > 0 && (
-                <div style={{ borderBottom: '1px dashed #000', paddingBottom: '2.5mm', marginBottom: '2.5mm' }}>
-                  <p style={{ fontWeight: '900', fontSize: is80mm ? '9px' : '8px', margin: '0 0 1.5mm 0', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                <div style={{ borderBottom: '1px dashed #000000', paddingBottom: '2mm', marginBottom: '2mm', breakInside: 'avoid' }}>
+                  <p style={{ fontWeight: '900', fontSize: is80mm ? '9px' : '8px', margin: '0 0 1.2mm 0', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
                     CHECKLIST DE DEFEITOS NA ENTRADA:
                   </p>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.2mm 2mm' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: is80mm ? '1fr 1fr' : '1fr', gap: '0.8mm 2mm' }}>
                     {cleanChecklist.map((item, idx) => (
                       <div 
                         key={idx} 
                         style={{ 
-                          fontSize: is80mm ? '8px' : '7.5px', 
+                          fontSize: is80mm ? '8px' : '7.8px', 
                           fontWeight: 'bold',
                           display: 'flex',
                           alignItems: 'center',
                           gap: '1mm',
-                          borderBottom: '0.5px dotted #ccc',
-                          paddingBottom: '0.5mm'
+                          borderBottom: '0.5px dotted #000000',
+                          paddingBottom: '0.4mm'
                         }}
                       >
-                        <span style={{ color: '#DC2626', fontWeight: '900', fontSize: '8px' }}>[!]</span>
-                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {item}
-                        </span>
+                        <span style={{ color: '#000000', fontWeight: '900', fontSize: '8px' }}>[!]</span>
+                        <span>{item}</span>
                       </div>
                     ))}
                   </div>
@@ -3707,11 +3794,11 @@ const ServiceOrderTab: React.FC<Props> = ({
 
               {/* TESTES REALIZADOS NA ENTREGA/SAÍDA */}
               {executedHardwareTests.length > 0 && (
-                <div style={{ borderBottom: '1px dashed #000', paddingBottom: '2.5mm', marginBottom: '2.5mm' }}>
-                  <p style={{ fontWeight: '900', fontSize: is80mm ? '9px' : '8px', margin: '0 0 1.5mm 0', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                <div style={{ borderBottom: '1px dashed #000000', paddingBottom: '2mm', marginBottom: '2mm', breakInside: 'avoid' }}>
+                  <p style={{ fontWeight: '900', fontSize: is80mm ? '9px' : '8px', margin: '0 0 1.2mm 0', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
                     TESTES REALIZADOS NA ENTREGA/SAÍDA:
                   </p>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1mm 2mm' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: is80mm ? '1fr 1fr' : '1fr', gap: '0.8mm 2mm' }}>
                     {executedHardwareTests.map((t, idx) => (
                       <div 
                         key={idx} 
@@ -3719,25 +3806,19 @@ const ServiceOrderTab: React.FC<Props> = ({
                           display: 'flex', 
                           alignItems: 'center', 
                           justifyContent: 'space-between', 
-                          fontSize: is80mm ? '8px' : '7.5px', 
-                          borderBottom: '0.5px dotted #aaa', 
-                          paddingBottom: '0.6mm' 
+                          fontSize: is80mm ? '8px' : '7.8px', 
+                          borderBottom: '0.5px dotted #000000', 
+                          paddingBottom: '0.4mm' 
                         }}
                       >
-                        <span style={{ 
-                          overflow: 'hidden', 
-                          textOverflow: 'ellipsis', 
-                          whiteSpace: 'nowrap', 
-                          maxWidth: is80mm ? '28mm' : '18mm',
-                          fontWeight: 'bold'
-                        }}>
+                        <span style={{ fontWeight: 'bold' }}>
                           {t.name}
                         </span>
                         <span style={{ 
                           fontWeight: '900', 
-                          fontSize: is80mm ? '8px' : '7px',
+                          fontSize: is80mm ? '8px' : '7.5px',
                           marginLeft: '1mm',
-                          color: t.status === 'failed' ? '#DC2626' : '#16A34A'
+                          color: '#000000'
                         }}>
                           {t.status === 'failed' ? 'OFF' : 'ON'}
                         </span>
@@ -3808,16 +3889,16 @@ const ServiceOrderTab: React.FC<Props> = ({
 
               {/* QR CODE DE ACOMPANHAMENTO ONLINE */}
               {printQrCodeUrl && (
-                <div style={{ textAlign: 'center', borderBottom: '1px dashed #000', paddingBottom: '2.5mm', marginBottom: '2.5mm' }}>
-                  <p style={{ fontWeight: '900', fontSize: '7.5px', margin: '0 0 1mm 0', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                <div style={{ textAlign: 'center', borderBottom: '1px dashed #000000', paddingBottom: '2mm', marginBottom: '2mm', breakInside: 'avoid' }}>
+                  <p style={{ fontWeight: '900', fontSize: '7.5px', margin: '0 0 1mm 0', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
                     ACOMPANHAMENTO ONLINE DA O.S.
                   </p>
                   <img 
                     src={printQrCodeUrl} 
-                    style={{ width: is80mm ? '24mm' : '20mm', height: is80mm ? '24mm' : '20mm', display: 'block', margin: '0 auto' }} 
+                    style={{ width: is80mm ? '26mm' : '24mm', height: is80mm ? '26mm' : '24mm', display: 'block', margin: '0 auto', imageRendering: 'pixelated' }} 
                     alt="QR Code" 
                   />
-                  <p style={{ margin: '1mm 0 0 0', fontSize: '6.5px', color: '#333', lineHeight: '1.2' }}>
+                  <p style={{ margin: '1mm 0 0 0', fontSize: '6.8px', color: '#000000', lineHeight: '1.2' }}>
                     Aponte a câmera do seu celular para acompanhar o status e fotos
                   </p>
                 </div>
@@ -3825,41 +3906,41 @@ const ServiceOrderTab: React.FC<Props> = ({
 
               {/* TERMO DE GARANTIA */}
               {settings.pdfWarrantyText && (
-                <div style={{ borderBottom: '1px dashed #000', paddingBottom: '2mm', marginBottom: '2.5mm' }}>
+                <div style={{ borderBottom: '1px dashed #000000', paddingBottom: '2mm', marginBottom: '2mm', breakInside: 'avoid' }}>
                   <p style={{ fontWeight: '900', fontSize: '7.5px', marginBottom: '0.8mm', textTransform: 'uppercase' }}>
                     TERMO DE GARANTIA:
                   </p>
-                  <p style={{ margin: '0', fontSize: '6.8px', textAlign: 'justify', lineHeight: '1.2' }}>
+                  <p style={{ margin: '0', fontSize: '6.8px', textAlign: 'left', lineHeight: '1.22', color: '#000000' }}>
                     {settings.pdfWarrantyText.replace(/\[\/?(B|C|J|COLOR.*?|U)\]/g, '')}
                   </p>
                 </div>
               )}
 
               {/* ASSINATURA DO CLIENTE */}
-              <div style={{ marginTop: '4mm', textAlign: 'center' }}>
+              <div style={{ marginTop: '3.5mm', textAlign: 'center', breakInside: 'avoid' }}>
                 {orderToPrint.signature ? (
                   <div style={{ marginBottom: '1mm' }}>
                     <img 
                       src={orderToPrint.signature} 
-                      style={{ width: '35mm', height: 'auto', display: 'block', margin: '0 auto' }} 
+                      style={{ width: '38mm', height: 'auto', display: 'block', margin: '0 auto' }} 
                       alt="Assinatura" 
                     />
                   </div>
                 ) : (
                   <div style={{ height: '9mm' }}></div>
                 )}
-                <div style={{ borderTop: '0.8px solid #000', display: 'inline-block', width: '85%', paddingTop: '1mm' }}>
-                  <p style={{ margin: '0', fontWeight: 'bold', fontSize: '7.5px', textTransform: 'uppercase' }}>
+                <div style={{ borderTop: '1px solid #000000', display: 'inline-block', width: '90%', paddingTop: '1mm' }}>
+                  <p style={{ margin: '0', fontWeight: '900', fontSize: '7.5px', textTransform: 'uppercase', color: '#000000' }}>
                     {orderToPrint.customerName || 'ASSINATURA DO CLIENTE'}
                   </p>
-                  <p style={{ margin: '0', fontSize: '6.5px', color: '#444' }}>CLIENTE / RESPONSÁVEL</p>
+                  <p style={{ margin: '0', fontSize: '6.8px', color: '#000000' }}>CLIENTE / RESPONSÁVEL</p>
                 </div>
               </div>
 
               {/* RODAPÉ */}
-              <div style={{ textAlign: 'center', fontSize: '7.5px', marginTop: '3mm', borderTop: '0.5px dotted #666', paddingTop: '1.5mm' }}>
-                <p style={{ margin: '0', fontWeight: '900', letterSpacing: '0.5px' }}>OBRIGADO PELA PREFERÊNCIA!</p>
-                <p style={{ margin: '0.5mm 0 0 0', fontSize: '6.5px', color: '#555' }}>Sistema TICCELL Assistência Técnica</p>
+              <div style={{ textAlign: 'center', fontSize: '7.5px', marginTop: '2.5mm', borderTop: '1px dashed #000000', paddingTop: '1.5mm', breakInside: 'avoid' }}>
+                <p style={{ margin: '0', fontWeight: '900', letterSpacing: '0.4px', color: '#000000' }}>OBRIGADO PELA PREFERÊNCIA!</p>
+                <p style={{ margin: '0.5mm 0 0 0', fontSize: '6.8px', color: '#000000' }}>{settings.storeName || 'TICCELL Assistência Técnica'}</p>
               </div>
             </div>
           );

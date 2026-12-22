@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { ShoppingCart, History, User as UserIcon, Camera, ImageIcon, Trash2, Loader2, Maximize2, Minimize2, Lightbulb, Crown, Pill, Keyboard } from 'lucide-react';
+import { ShoppingCart, History, User as UserIcon, Camera, ImageIcon, Trash2, Loader2, Maximize2, Minimize2, Lightbulb, Crown, Pill, Keyboard, Printer } from 'lucide-react';
 import { AppSettings, User } from '../../types';
 
 interface PosHeaderProps {
@@ -30,6 +30,8 @@ interface PosHeaderProps {
   onOpenTerminalsModal?: () => void;
   onSwitchUserRequest?: (user: User) => void;
   onOpenShortcutsHelp?: () => void;
+  printerConnected?: boolean;
+  onOpenPrinterModal?: () => void;
 }
 
 export const PosHeader: React.FC<PosHeaderProps> = ({
@@ -59,7 +61,9 @@ export const PosHeader: React.FC<PosHeaderProps> = ({
   totalActiveTerminals = 1,
   onOpenTerminalsModal,
   onSwitchUserRequest,
-  onOpenShortcutsHelp
+  onOpenShortcutsHelp,
+  printerConnected = false,
+  onOpenPrinterModal
 }) => {
   const isServing = cartLength > 0;
   const isDark = theme === 'dark';
@@ -300,6 +304,28 @@ export const PosHeader: React.FC<PosHeaderProps> = ({
             <kbd className={`hidden xl:inline text-[8px] font-mono px-1 py-0.2 rounded ${
               isDark ? 'bg-slate-900 text-amber-300 border border-slate-700' : 'bg-white text-slate-600 border border-slate-300'
             }`}>F9</kbd>
+          </button>
+        )}
+
+        {/* Botão da Impressora Térmica 58mm */}
+        {onOpenPrinterModal && (
+          <button
+            type="button"
+            onClick={onOpenPrinterModal}
+            className={`p-2 rounded-xl transition-all shadow-xs flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider border cursor-pointer ${
+              printerConnected
+                ? isDark
+                  ? 'text-emerald-300 bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/30'
+                  : 'text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border-emerald-200'
+                : isDark
+                ? 'text-slate-300 bg-slate-800 hover:bg-slate-700 border-slate-700/80'
+                : 'text-slate-700 bg-slate-100 hover:bg-slate-200 border-slate-200'
+            }`}
+            title={printerConnected ? 'Impressora térmica conectada' : 'Conectar impressora térmica 58mm'}
+          >
+            <span className={`w-1.5 h-1.5 rounded-full ${printerConnected ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
+            <Printer size={15} />
+            <span className="hidden xl:inline">{printerConnected ? '58mm OK' : 'Impressora'}</span>
           </button>
         )}
 

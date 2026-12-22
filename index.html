@@ -91,19 +91,47 @@
         @keyframes spin { to { transform: rotate(360deg); } }
         
         @media print {
-            body { background: white !important; margin: 0; padding: 0; }
+            @page {
+                size: 58mm auto;
+                margin: 0mm;
+            }
+            html, body {
+                background: #ffffff !important;
+                color: #000000 !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                width: 58mm !important;
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+            }
             #root { display: none !important; }
             #print-section {
                 display: block !important;
-                position: absolute;
-                left: 0;
-                top: 0;
-                width: 100%;
-                display: flex !important;
-                justify-content: center;
+                position: static !important;
+                left: 0 !important;
+                top: 0 !important;
+                width: 58mm !important;
+                max-width: 58mm !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                background: #ffffff !important;
+                color: #000000 !important;
             }
             #print-section > div {
-                margin: 0 auto !important;
+                margin: 0 !important;
+                color: #000000 !important;
+                background: #ffffff !important;
+                box-shadow: none !important;
+            }
+            #print-section * {
+                color: #000000 !important;
+                border-color: #000000 !important;
+                box-shadow: none !important;
+                text-shadow: none !important;
+            }
+            #print-section img {
+                image-rendering: pixelated;
+                filter: grayscale(100%) contrast(180%);
             }
         }
         #print-section { display: none; }

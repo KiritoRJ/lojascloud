@@ -1794,11 +1794,11 @@ const ServiceOrderTab: React.FC<Props> = ({
                 ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
                 : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300'
             }`}
-            title={printerStatus.connected ? `Impressora conectada: ${printerStatus.deviceName || 'MPT23086'}` : 'Conectar impressora térmica MPT-2-GZP (MPT23086)'}
+            title={printerStatus.connected ? `Impressora conectada: ${printerStatus.deviceName || 'Impressoras'}` : 'Gerenciar impressoras térmicas'}
           >
             <span className={`w-2 h-2 rounded-full ${printerStatus.connected ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
             <Printer size={16} />
-            <span className="hidden sm:inline">{printerStatus.connected ? (printerStatus.deviceName || 'MPT23086') : 'MPT23086'}</span>
+            <span className="hidden sm:inline">Impressoras</span>
           </button>
           <button id="tour-new-os-btn" onClick={() => { resetForm(); setIsModalOpen(true); }} disabled={limitReached} className="bg-slate-900 text-white p-2.5 rounded-2xl shadow-lg active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"><Plus size={20} /><span className="text-xs font-black uppercase pr-1 hidden sm:inline">Nova O.S.</span></button>
         </div>

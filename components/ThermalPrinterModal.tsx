@@ -262,7 +262,7 @@ export const ThermalPrinterModal: React.FC<ThermalPrinterModalProps> = ({
                 Impressora Bluetooth
               </h3>
               <p className="text-[11px] text-slate-300 font-medium truncate">
-                {config.model} · {config.deviceName} · {config.paperWidthMm}mm
+                Diversos modelos ESC/POS · 58mm / 80mm
               </p>
             </div>
           </div>
